@@ -23,35 +23,29 @@ const postRouter = Router();
 
 postRouter.use(authenticate);
 
-postRouter.post("/create-without-image", createPostWithoutImageController);
+// Feed & Timeline
+postRouter.get("/feed", feedController); // Home feed
+postRouter.get("/user/:username", getUserTimelineController); // User timeline
 
-postRouter.post("/create", upload.array("images", 30), createPostController);
+// Saved Posts (must stay before /:postId)
+postRouter.get("/saved", listSavedPostsController); // List saved posts
+postRouter.post("/:postId/save", savePostController); // Save post
+postRouter.delete("/:postId/save", unsavePostController); // Unsave post
 
-postRouter.post("/:sourcePostId/share", validate(createShareSchema), createShareController);
+// Create & Share
+postRouter.post("/create-without-image", createPostWithoutImageController); // Create text post
+postRouter.post("/create", upload.array("images", 30), createPostController); // Create post with images
+postRouter.post("/:sourcePostId/share", validate(createShareSchema), createShareController); // Share post
 
-postRouter.post("/:postId/save", savePostController);
+// Comments
+postRouter.post("/:postId/comments", upload.single("image"), createCommentController); // Add comment
+postRouter.get("/:postId/comments", listCommentsController); // List post comments
+postRouter.patch("/:postId/comments/:commentId", upload.single("image"), updateCommentController); // Update comment
+postRouter.delete("/:postId/comments/:commentId", deleteCommentController); // Delete comment
 
-postRouter.delete("/:postId/save", unsavePostController);
-
-postRouter.post("/:postId/comments", upload.single("image"), createCommentController);
-
-postRouter.get("/:postId/comments", listCommentsController);
-
-postRouter.patch("/:postId/comments/:commentId", upload.single("image"), updateCommentController);
-
-postRouter.delete("/:postId/comments/:commentId", deleteCommentController);
-
-postRouter.get("/feed", feedController);
-
-postRouter.get("/saved", listSavedPostsController);
-
-postRouter.get("/user/:username", getUserTimelineController);
-
-postRouter.get("/:postId", getPostByIdController);
-
-// { content?: string, commentOnPost?: string | null, imageIds?: number[], images?: File[] }
-postRouter.patch("/:postId", upload.array("images", 30), updatePostController);
-
-postRouter.delete("/:postId", softDeletePostController);
+// Single Post (keep /:postId last)
+postRouter.get("/:postId", getPostByIdController); // Get post details
+postRouter.patch("/:postId", upload.array("images", 30), updatePostController); // Update post
+postRouter.delete("/:postId", softDeletePostController); // Soft delete post
 
 export default postRouter;
