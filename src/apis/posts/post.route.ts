@@ -14,6 +14,10 @@ import getUserTimelineController from "./user-timeline/controller";
 import savePostController from "./saved-posts/save-post/controller";
 import unsavePostController from "./saved-posts/unsave-post/controller";
 import listSavedPostsController from "./saved-posts/list-saved-posts/controller";
+import createCommentController from "./comments/create-comment/controller";
+import listCommentsController from "./comments/list-comments/controller";
+import updateCommentController from "./comments/update-comment/controller";
+import deleteCommentController from "./comments/delete-comment/controller";
 
 const postRouter = Router();
 
@@ -28,6 +32,14 @@ postRouter.post("/:sourcePostId/share", validate(createShareSchema), createShare
 postRouter.post("/:postId/save", savePostController);
 
 postRouter.delete("/:postId/save", unsavePostController);
+
+postRouter.post("/:postId/comments", upload.single("image"), createCommentController);
+
+postRouter.get("/:postId/comments", listCommentsController);
+
+postRouter.patch("/:postId/comments/:commentId", upload.single("image"), updateCommentController);
+
+postRouter.delete("/:postId/comments/:commentId", deleteCommentController);
 
 postRouter.get("/feed", feedController);
 
