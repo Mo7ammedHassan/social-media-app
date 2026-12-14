@@ -1,4 +1,5 @@
 import { catchError } from "../../../../utils/catch-error";
+import { parseCursorPaginationQuery } from "../../../../utils/pagination";
 import { Request, Response } from "express";
 import listPostsService from "./service";
 import postStatus from "../../../../enums/post-status";
@@ -28,41 +29,14 @@ const listPostsController = catchError(async (req: Request, res: Response) => {
     status = rawStatus as postStatus;
   }
 
-  let limit = 10;
-  if (req.query.limit !== undefined) {
-    const rawLimit = req.query.limit;
-    if (typeof rawLimit !== "string" || rawLimit.trim() === "") {
-      return res.status(400).json({
-        success: false,
-        message: "Limit must be an integer between 1 and 50",
-      });
-    }
-    limit = Number(rawLimit);
-    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
-      return res.status(400).json({
-        success: false,
-        message: "Limit must be an integer between 1 and 50",
-      });
-    }
+  const pagination = parseCursorPaginationQuery(req.query);
+  if (!pagination.ok) {
+    return res.status(400).json({
+      success: false,
+      message: pagination.message,
+    });
   }
-
-  let cursor: number | undefined;
-  if (req.query.cursor !== undefined) {
-    const rawCursor = req.query.cursor;
-    if (typeof rawCursor !== "string" || rawCursor.trim() === "") {
-      return res.status(400).json({
-        success: false,
-        message: "A valid cursor is required",
-      });
-    }
-    cursor = Number(rawCursor);
-    if (!Number.isInteger(cursor) || cursor <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "A valid cursor is required",
-      });
-    }
-  }
+  const { limit, cursor } = pagination;
 
   const posts = await listPostsService(groupId, userId, status, limit, cursor);
   const nextCursor = posts.length > 0 ? posts[posts.length - 1].id : null;

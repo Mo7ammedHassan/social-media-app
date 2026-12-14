@@ -557,7 +557,7 @@ test("listSavedPostsService handles pagination boundaries (hasMore, nextCursor) 
 });
 
 test("listSavedPostsController validates limit/cursor and returns paginated payload", async () => {
-  for (const invalidLimit of ["0", "51", "-1", "1.5", "abc", ""]) {
+  for (const invalidLimit of ["0", "51", "-1", "1.5", "abc"]) {
     const res = await runController(listSavedPostsController, {
       query: { limit: invalidLimit },
       user: { id: 1 },
@@ -565,7 +565,7 @@ test("listSavedPostsController validates limit/cursor and returns paginated payl
     assert.equal(res.statusCode, 400);
   }
 
-  for (const invalidCursor of ["0", "-2", "1.5", "abc", ""]) {
+  for (const invalidCursor of ["0", "-2", "1.5", "abc"]) {
     const res = await runController(listSavedPostsController, {
       query: { cursor: invalidCursor },
       user: { id: 1 },
@@ -575,6 +575,18 @@ test("listSavedPostsController validates limit/cursor and returns paginated payl
 
   GroupRepository.prototype.getMyGroupIds = async () => [];
   FriendRepository.prototype.getMyFriendsIds = async () => [];
+  let capturedQuery = null;
+  prisma.savedPosts.findMany = async (args) => {
+    capturedQuery = args;
+    return [];
+  };
+  const emptyParamsRes = await runController(listSavedPostsController, {
+    query: { limit: "", cursor: " " },
+    user: { id: 1 },
+  });
+  assert.equal(emptyParamsRes.statusCode, 200);
+  assert.equal(capturedQuery.take, 11);
+  assert.equal(capturedQuery.cursor, undefined);
   const savedAt = new Date("2026-12-07T20:00:00.000Z");
   prisma.savedPosts.findMany = async () => [
     {

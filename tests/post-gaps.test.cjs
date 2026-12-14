@@ -302,8 +302,8 @@ test("DELETE /post/:postId: returns 404 for already soft-deleted posts and rejec
   }
 });
 
-test("GET /post/feed: rejects invalid limit and cursor query params", async () => {
-  for (const badLimit of ["0", "-5", "51", "abc", "1.5", ""]) {
+test("GET /post/feed: rejects invalid limit and cursor query params and treats empty strings as omitted", async () => {
+  for (const badLimit of ["0", "-5", "51", "abc", "1.5"]) {
     const res = await runController(feedController, {
       user: { id: 1 },
       query: { limit: badLimit },
@@ -311,13 +311,29 @@ test("GET /post/feed: rejects invalid limit and cursor query params", async () =
     assert.equal(res.statusCode, 400);
   }
 
-  for (const badCursor of ["0", "-2", "abc", "2.5", ""]) {
+  for (const badCursor of ["0", "-2", "abc", "2.5"]) {
     const res = await runController(feedController, {
       user: { id: 1 },
       query: { cursor: badCursor },
     });
     assert.equal(res.statusCode, 400);
   }
+
+  GroupRepository.prototype.getMyGroupIds = async () => [];
+  FriendRepository.prototype.getMyFriendsIds = async () => [];
+  let capturedFeedArgs = null;
+  prisma.post.findMany = async (args) => {
+    capturedFeedArgs = args;
+    return [];
+  };
+
+  const emptyQueryRes = await runController(feedController, {
+    user: { id: 1 },
+    query: { limit: "", cursor: "   " },
+  });
+  assert.equal(emptyQueryRes.statusCode, 200);
+  assert.equal(capturedFeedArgs.take, 10);
+  assert.equal(capturedFeedArgs.cursor, undefined);
 });
 
 test("GET /group/:groupId/posts/list: validates limit & cursor and forwards pagination to GroupRepository.listPosts", async () => {
