@@ -169,10 +169,11 @@ model React {
 }
 
 model Comment {
-  id        Int      @id @default(autoincrement())
-  content   String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         Int      @id @default(autoincrement())
+  content    String
+  replyCount Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
   postId  Int
   post    Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
@@ -181,7 +182,12 @@ model Comment {
   imageId Int?
   image   Image? @relation(fields: [imageId], references: [id], onDelete: SetNull)
 
-  @@index([postId, createdAt])
+  parentCommentId Int?
+  parentComment   Comment?  @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
+  replies         Comment[] @relation("CommentReplies")
+
+  @@index([postId, parentCommentId, createdAt])
+  @@index([parentCommentId, createdAt])
 }
 
 model Friends {

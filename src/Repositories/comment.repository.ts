@@ -61,7 +61,7 @@ export class CommentRepository {
 
   /**
    * Atomically verifies the post is approved and active, increments commentCount,
-   * and creates the comment (with optional image) in one transaction.
+   * and creates a top-level comment (with optional image) in one transaction.
    */
   async createCommentAndIncrementCount(data: {
     postId: number;
@@ -107,6 +107,73 @@ export class CommentRepository {
     });
   }
 
+  /**
+   * Atomically verifies the post and parent comment exist, increments Post.commentCount
+   * and parent Comment.replyCount, and creates a reply (with optional image).
+   */
+  async createReplyAndIncrementCounts(data: {
+    postId: number;
+    parentCommentId: number;
+    userId: number;
+    content: string;
+    image?: CommentImageInput;
+  }) {
+    return await prisma.$transaction(async (tx) => {
+      const postUpdated = await tx.post.updateMany({
+        where: {
+          id: data.postId,
+          deletedAt: null,
+          status: PostStatus.approved,
+        },
+        data: {
+          commentCount: { increment: 1 },
+        },
+      });
+
+      if (postUpdated.count === 0) {
+        throw new AppError(
+          "Post not found or not available for commenting",
+          404,
+        );
+      }
+
+      const parentUpdated = await tx.comment.updateMany({
+        where: {
+          id: data.parentCommentId,
+          postId: data.postId,
+        },
+        data: {
+          replyCount: { increment: 1 },
+        },
+      });
+
+      if (parentUpdated.count === 0) {
+        throw new AppError("Parent comment not found", 404);
+      }
+
+      const createdImage = data.image
+        ? await tx.image.create({
+            data: {
+              publicId: data.image.publicId,
+              fileName: data.image.fileName,
+              filePath: data.image.filePath,
+            },
+          })
+        : null;
+
+      return await tx.comment.create({
+        data: {
+          postId: data.postId,
+          parentCommentId: data.parentCommentId,
+          userId: data.userId,
+          content: data.content,
+          imageId: createdImage ? createdImage.id : null,
+        },
+        include: commentInclude,
+      });
+    });
+  }
+
   private async listBucketZeroThenOne(
     postId: number,
     currentUserId: number,
@@ -116,6 +183,7 @@ export class CommentRepository {
     const myComments = await prisma.comment.findMany({
       where: {
         postId,
+        parentCommentId: null,
         userId: currentUserId,
         ...(afterCursorWhere ?? {}),
       },
@@ -132,6 +200,7 @@ export class CommentRepository {
     const otherComments = await prisma.comment.findMany({
       where: {
         postId,
+        parentCommentId: null,
         userId: { not: currentUserId },
       },
       orderBy: commentOrderBy,
@@ -143,7 +212,7 @@ export class CommentRepository {
   }
 
   /**
-   * Lists comments on a post using two-bucket keyset cursor pagination:
+   * Lists top-level comments on a post using two-bucket keyset cursor pagination:
    * Bucket 0 = currentUserId's comments (oldest first),
    * Bucket 1 = other users' comments (oldest first).
    */
@@ -165,6 +234,7 @@ export class CommentRepository {
       where: {
         id: data.cursor,
         postId: data.postId,
+        parentCommentId: null,
       },
       select: {
         id: true,
@@ -189,6 +259,7 @@ export class CommentRepository {
     const otherComments = await prisma.comment.findMany({
       where: {
         postId: data.postId,
+        parentCommentId: null,
         userId: { not: data.currentUserId },
         ...buildAfterCursorWhere(cursorComment),
       },
@@ -198,6 +269,54 @@ export class CommentRepository {
     });
 
     return slicePaginatedComments(otherComments, data.limit);
+  }
+
+  /**
+   * Lists direct replies to a comment ordered oldest-to-newest using keyset cursor pagination.
+   */
+  async listReplies(data: {
+    postId: number;
+    parentCommentId: number;
+    limit: number;
+    cursor?: number;
+  }) {
+    let cursorReply: { id: number; createdAt: Date } | null = null;
+
+    if (data.cursor !== undefined) {
+      cursorReply = await prisma.comment.findFirst({
+        where: {
+          id: data.cursor,
+          postId: data.postId,
+          parentCommentId: data.parentCommentId,
+        },
+        select: {
+          id: true,
+          createdAt: true,
+        },
+      });
+
+      if (!cursorReply) {
+        return null;
+      }
+    }
+
+    const items = await prisma.comment.findMany({
+      where: {
+        postId: data.postId,
+        parentCommentId: data.parentCommentId,
+        ...(cursorReply ? buildAfterCursorWhere(cursorReply) : {}),
+      },
+      orderBy: commentOrderBy,
+      take: data.limit + 1,
+      include: commentInclude,
+    });
+
+    const { comments, nextCursor, hasMore } = slicePaginatedComments(
+      items,
+      data.limit,
+    );
+
+    return { replies: comments, nextCursor, hasMore };
   }
 
   /**
@@ -285,8 +404,9 @@ export class CommentRepository {
   }
 
   /**
-   * Atomically deletes a comment, decrements Post.commentCount safely,
-   * and deletes its associated Image row if present.
+   * Atomically deletes a comment (cascading to all nested replies), decrements
+   * parent replyCount and Post.commentCount by total deleted nodes, and removes
+   * all associated Image rows.
    */
   async deleteCommentAndDecrementCount(data: {
     commentId: number;
@@ -307,6 +427,36 @@ export class CommentRepository {
         return null;
       }
 
+      const visited = new Set<number>([existing.id]);
+      const descendants: {
+        id: number;
+        image: { id: number; filePath: string } | null;
+      }[] = [];
+      let frontier: number[] = [existing.id];
+
+      while (frontier.length > 0) {
+        const children = await tx.comment.findMany({
+          where: {
+            postId: data.postId,
+            parentCommentId: { in: frontier },
+          },
+          select: {
+            id: true,
+            image: { select: commentImageSelect },
+          },
+        });
+
+        const nextFrontier: number[] = [];
+        for (const child of children) {
+          if (!visited.has(child.id)) {
+            visited.add(child.id);
+            descendants.push(child);
+            nextFrontier.push(child.id);
+          }
+        }
+        frontier = nextFrontier;
+      }
+
       const deleted = await tx.comment.deleteMany({
         where: {
           id: data.commentId,
@@ -318,25 +468,55 @@ export class CommentRepository {
         return null;
       }
 
-      await tx.post.updateMany({
+      if (existing.parentCommentId !== null) {
+        await tx.comment.updateMany({
+          where: {
+            id: existing.parentCommentId,
+            replyCount: { gt: 0 },
+          },
+          data: {
+            replyCount: { decrement: 1 },
+          },
+        });
+      }
+
+      const totalDeletedCount = 1 + descendants.length;
+      const postDecremented = await tx.post.updateMany({
         where: {
           id: data.postId,
-          commentCount: { gt: 0 },
+          commentCount: { gte: totalDeletedCount },
         },
         data: {
-          commentCount: { decrement: 1 },
+          commentCount: { decrement: totalDeletedCount },
         },
       });
 
-      if (existing.image) {
+      if (postDecremented.count === 0) {
+        await tx.post.updateMany({
+          where: {
+            id: data.postId,
+            commentCount: { gt: 0 },
+          },
+          data: {
+            commentCount: 0,
+          },
+        });
+      }
+
+      const imagesToDelete = [existing, ...descendants]
+        .map((item) => item.image)
+        .filter((img): img is NonNullable<typeof img> => Boolean(img));
+
+      if (imagesToDelete.length > 0) {
         await tx.image.deleteMany({
-          where: { id: existing.image.id },
+          where: { id: { in: imagesToDelete.map((img) => img.id) } },
         });
       }
 
       return {
         deletedCommentId: data.commentId,
-        deletedImagePath: existing.image?.filePath ?? null,
+        deletedCount: totalDeletedCount,
+        deletedImagePaths: imagesToDelete.map((img) => img.filePath),
       };
     });
   }

@@ -59,11 +59,13 @@ const deleteCommentService = async ({
     throw new AppError("Comment not found", 404);
   }
 
-  if (result.deletedImagePath) {
-    await rm(result.deletedImagePath, { force: true });
+  if (result.deletedImagePaths.length > 0) {
+    await Promise.all(
+      result.deletedImagePaths.map((filePath) => rm(filePath, { force: true })),
+    );
   }
 
-  return { commentId };
+  return { commentId, deletedCount: result.deletedCount };
 };
 
 export default deleteCommentService;

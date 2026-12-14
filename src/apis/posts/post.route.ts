@@ -18,6 +18,8 @@ import createCommentController from "./comments/create-comment/controller";
 import listCommentsController from "./comments/list-comments/controller";
 import updateCommentController from "./comments/update-comment/controller";
 import deleteCommentController from "./comments/delete-comment/controller";
+import createReplyController from "./comments/create-reply/controller";
+import listRepliesController from "./comments/list-replies/controller";
 
 const postRouter = Router();
 
@@ -42,6 +44,10 @@ postRouter.post("/:postId/comments", upload.single("image"), createCommentContro
 postRouter.get("/:postId/comments", listCommentsController); // List post comments
 postRouter.patch("/:postId/comments/:commentId", upload.single("image"), updateCommentController); // Update comment
 postRouter.delete("/:postId/comments/:commentId", deleteCommentController); // Delete comment
+
+// Comment Replies
+postRouter.post("/:postId/comments/:commentId/replies", upload.single("image"), createReplyController); // Add comment reply
+postRouter.get("/:postId/comments/:commentId/replies", listRepliesController); // List comment replies
 
 // Single Post (keep /:postId last)
 postRouter.get("/:postId", getPostByIdController); // Get post details

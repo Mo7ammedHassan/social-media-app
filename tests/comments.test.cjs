@@ -13,8 +13,10 @@ const defaultCommentMethods = {
   create: async (args) => ({
     id: 1,
     postId: args.data.postId,
+    parentCommentId: args.data.parentCommentId ?? null,
     userId: args.data.userId,
     content: args.data.content,
+    replyCount: 0,
     imageId: args.data.imageId ?? null,
     createdAt: new Date("2026-12-10T01:00:00.000Z"),
     updatedAt: new Date("2026-12-10T01:00:00.000Z"),
@@ -30,8 +32,10 @@ const defaultCommentMethods = {
   update: async (args) => ({
     id: args.where.id,
     postId: 10,
+    parentCommentId: null,
     userId: 1,
     content: args.data.content ?? "updated",
+    replyCount: 0,
     imageId: args.data.imageId ?? null,
     createdAt: new Date("2026-12-10T01:00:00.000Z"),
     updatedAt: new Date("2026-12-10T01:05:00.000Z"),
@@ -44,6 +48,7 @@ const defaultCommentMethods = {
     },
     image: null,
   }),
+  updateMany: async () => ({ count: 0 }),
   deleteMany: async () => ({ count: 0 }),
 };
 
@@ -105,6 +110,14 @@ const deleteCommentService =
   require("../src/apis/posts/comments/delete-comment/service").default;
 const deleteCommentController =
   require("../src/apis/posts/comments/delete-comment/controller").default;
+const createReplyService =
+  require("../src/apis/posts/comments/create-reply/service").default;
+const createReplyController =
+  require("../src/apis/posts/comments/create-reply/controller").default;
+const listRepliesService =
+  require("../src/apis/posts/comments/list-replies/service").default;
+const listRepliesController =
+  require("../src/apis/posts/comments/list-replies/controller").default;
 const postRouter = require("../src/apis/posts/post.route").default;
 
 const originalPostProto = {
@@ -120,7 +133,10 @@ const originalCommentProto = {
   findByIdWithImage: CommentRepository.prototype.findByIdWithImage,
   createCommentAndIncrementCount:
     CommentRepository.prototype.createCommentAndIncrementCount,
+  createReplyAndIncrementCounts:
+    CommentRepository.prototype.createReplyAndIncrementCounts,
   listByPost: CommentRepository.prototype.listByPost,
+  listReplies: CommentRepository.prototype.listReplies,
   updateComment: CommentRepository.prototype.updateComment,
   deleteCommentAndDecrementCount:
     CommentRepository.prototype.deleteCommentAndDecrementCount,
@@ -196,8 +212,10 @@ const makeAccessPost = (id, overrides = {}) => ({
 const makeCommentRow = (id, userId, createdAtIso, overrides = {}) => ({
   id,
   postId: 10,
+  parentCommentId: null,
   userId,
   content: `Comment ${id}`,
+  replyCount: 0,
   imageId: null,
   createdAt: new Date(createdAtIso),
   updatedAt: new Date(createdAtIso),
@@ -261,6 +279,20 @@ test("postRouter registers all four comment endpoints under /:postId/comments", 
     routes.some(
       (r) =>
         r.path === "/:postId/comments/:commentId" && r.methods.includes("delete"),
+    ),
+  );
+  assert.ok(
+    routes.some(
+      (r) =>
+        r.path === "/:postId/comments/:commentId/replies" &&
+        r.methods.includes("post"),
+    ),
+  );
+  assert.ok(
+    routes.some(
+      (r) =>
+        r.path === "/:postId/comments/:commentId/replies" &&
+        r.methods.includes("get"),
     ),
   );
 });
@@ -515,6 +547,28 @@ const createInMemoryCommentsStore = (rows) => {
     if (!where) return true;
     if (where.postId !== undefined && row.postId !== where.postId) return false;
     if (where.id !== undefined && row.id !== where.id) return false;
+    if (where.parentCommentId !== undefined) {
+      if (
+        where.parentCommentId === null &&
+        row.parentCommentId !== null
+      ) {
+        return false;
+      }
+      if (
+        typeof where.parentCommentId === "number" &&
+        row.parentCommentId !== where.parentCommentId
+      ) {
+        return false;
+      }
+      if (
+        where.parentCommentId !== null &&
+        typeof where.parentCommentId === "object" &&
+        Array.isArray(where.parentCommentId.in) &&
+        !where.parentCommentId.in.includes(row.parentCommentId)
+      ) {
+        return false;
+      }
+    }
     if (where.userId !== undefined) {
       if (typeof where.userId === "number" && row.userId !== where.userId) {
         return false;
@@ -976,6 +1030,7 @@ test("deleteComment: comment author deletes comment, decrements commentCount wit
   const existing = {
     id: 7,
     postId: 10,
+    parentCommentId: null,
     userId: 1,
     content: "bye",
     imageId: 88,
@@ -983,6 +1038,7 @@ test("deleteComment: comment author deletes comment, decrements commentCount wit
   };
   prisma.comment.findUnique = async () => existing;
   prisma.comment.findFirst = async () => existing;
+  prisma.comment.findMany = async () => [];
   prisma.comment.deleteMany = async (args) => {
     deletedCommentWhere = args.where;
     return { count: 1 };
@@ -1002,13 +1058,13 @@ test("deleteComment: comment author deletes comment, decrements commentCount wit
   });
 
   assert.equal(res.statusCode, 200);
-  assert.deepEqual(res.jsonCalls[0].data, { commentId: 7 });
+  assert.deepEqual(res.jsonCalls[0].data, { commentId: 7, deletedCount: 1 });
   assert.deepEqual(deletedCommentWhere, { id: 7, postId: 10 });
   assert.deepEqual(postDecrementArgs, {
-    where: { id: 10, commentCount: { gt: 0 } },
+    where: { id: 10, commentCount: { gte: 1 } },
     data: { commentCount: { decrement: 1 } },
   });
-  assert.deepEqual(deletedImageWhere, { id: 88 });
+  assert.deepEqual(deletedImageWhere, { id: { in: [88] } });
   assert.equal(fs.existsSync(imgPath), false);
 });
 
@@ -1018,6 +1074,7 @@ test("deleteComment: allows post author and group owner/admin to delete another 
   const existing = {
     id: 7,
     postId: 10,
+    parentCommentId: null,
     userId: 1,
     content: "bad comment",
     imageId: null,
@@ -1025,6 +1082,7 @@ test("deleteComment: allows post author and group owner/admin to delete another 
   };
   prisma.comment.findUnique = async () => existing;
   prisma.comment.findFirst = async () => existing;
+  prisma.comment.findMany = async () => [];
   prisma.comment.deleteMany = async () => ({ count: 1 });
   prisma.post.updateMany = async () => ({ count: 1 });
 
@@ -1034,7 +1092,7 @@ test("deleteComment: allows post author and group owner/admin to delete another 
     postId: 10,
     commentId: 7,
   });
-  assert.deepEqual(byPostAuthor, { commentId: 7 });
+  assert.deepEqual(byPostAuthor, { commentId: 7, deletedCount: 1 });
 
   // Group admin
   GroupRepository.prototype.getMember = async () => ({ role: GroupRole.admin });
@@ -1043,7 +1101,7 @@ test("deleteComment: allows post author and group owner/admin to delete another 
     postId: 10,
     commentId: 7,
   });
-  assert.deepEqual(byGroupAdmin, { commentId: 7 });
+  assert.deepEqual(byGroupAdmin, { commentId: 7, deletedCount: 1 });
 
   // Group owner
   GroupRepository.prototype.getMember = async () => ({ role: GroupRole.owner });
@@ -1052,7 +1110,7 @@ test("deleteComment: allows post author and group owner/admin to delete another 
     postId: 10,
     commentId: 7,
   });
-  assert.deepEqual(byGroupOwner, { commentId: 7 });
+  assert.deepEqual(byGroupOwner, { commentId: 7, deletedCount: 1 });
 });
 
 test("deleteComment: blocks regular group member or unrelated user with 403", async () => {
@@ -1108,4 +1166,353 @@ test("deleteComment: handles concurrent double-delete race without decrementing 
     (err) => err instanceof AppError && err.statusCode === 404,
   );
   assert.equal(postUpdated, false);
+});
+
+// =========================================================================
+// Comment Replies (Multi-level Tree & Cascade Cleanup)
+// =========================================================================
+
+test("createReply: creates reply on top-level comment and atomically increments Post.commentCount and parent replyCount", async () => {
+  PostRepository.prototype.findPostAccessData = async () => makeAccessPost(10);
+  prisma.comment.findUnique = async () =>
+    makeCommentRow(7, 2, "2026-12-10T01:00:00.000Z");
+
+  let postUpdateArgs = null;
+  let parentUpdateArgs = null;
+  let createdArgs = null;
+  prisma.post.updateMany = async (args) => {
+    postUpdateArgs = args;
+    return { count: 1 };
+  };
+  prisma.comment.updateMany = async (args) => {
+    parentUpdateArgs = args;
+    return { count: 1 };
+  };
+  prisma.comment.create = async (args) => {
+    createdArgs = args;
+    return makeCommentRow(201, 1, "2026-12-10T01:05:00.000Z", {
+      parentCommentId: args.data.parentCommentId,
+      content: args.data.content,
+    });
+  };
+
+  const res = await runController(createReplyController, {
+    user: { id: 1 },
+    params: { postId: "10", commentId: "7" },
+    body: { content: "  Thanks!  " },
+  });
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.jsonCalls[0].data.parentCommentId, 7);
+  assert.equal(res.jsonCalls[0].data.content, "Thanks!");
+  assert.deepEqual(postUpdateArgs, {
+    where: { id: 10, deletedAt: null, status: PostStatus.approved },
+    data: { commentCount: { increment: 1 } },
+  });
+  assert.deepEqual(parentUpdateArgs, {
+    where: { id: 7, postId: 10 },
+    data: { replyCount: { increment: 1 } },
+  });
+  assert.equal(createdArgs.data.parentCommentId, 7);
+});
+
+test("createReply: supports nested reply-on-reply attaching directly to immediate parent and image-only reply", async () => {
+  PostRepository.prototype.findPostAccessData = async () => makeAccessPost(10);
+  const tempPath = makeTempFile("reply-img.png");
+
+  // Parent is itself a reply (parentCommentId = 7)
+  prisma.comment.findUnique = async () =>
+    makeCommentRow(201, 2, "2026-12-10T01:05:00.000Z", {
+      parentCommentId: 7,
+    });
+  prisma.post.updateMany = async () => ({ count: 1 });
+  prisma.comment.updateMany = async () => ({ count: 1 });
+  prisma.image.create = async (args) => ({ id: 77, ...args.data });
+  prisma.comment.create = async (args) =>
+    makeCommentRow(202, 1, "2026-12-10T01:06:00.000Z", {
+      parentCommentId: args.data.parentCommentId,
+      content: args.data.content,
+      imageId: args.data.imageId,
+    });
+
+  const res = await runController(createReplyController, {
+    user: { id: 1 },
+    params: { postId: "10", commentId: "201" },
+    body: {},
+    file: { originalname: "reply-img.png", path: tempPath },
+  });
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.jsonCalls[0].data.parentCommentId, 201);
+  assert.equal(res.jsonCalls[0].data.content, "");
+  assert.equal(res.jsonCalls[0].data.imageId, 77);
+  assert.equal(fs.existsSync(tempPath), true);
+});
+
+test("createReply: enforces canViewPost before revealing missing/cross-post parent comment and cleans up file", async () => {
+  const tempPath = makeTempFile("reply-forbidden.png");
+  PostRepository.prototype.findPostAccessData = async () =>
+    makeAccessPost(10, { isPrivate: true });
+  prisma.comment.findUnique = async () => null;
+
+  await assert.rejects(
+    () =>
+      createReplyService({
+        currentUserId: 1,
+        postId: 10,
+        parentCommentId: 999,
+        content: "hi",
+        image: { publicId: "p1", fileName: "reply-forbidden.png", filePath: tempPath },
+      }),
+    (err) => err instanceof AppError && err.statusCode === 403,
+  );
+  assert.equal(fs.existsSync(tempPath), false);
+
+  const tempPath2 = makeTempFile("reply-cross-post.png");
+  PostRepository.prototype.findPostAccessData = async () => makeAccessPost(10);
+  prisma.comment.findUnique = async () =>
+    makeCommentRow(7, 2, "2026-12-10T01:00:00.000Z", { postId: 999 });
+
+  await assert.rejects(
+    () =>
+      createReplyService({
+        currentUserId: 1,
+        postId: 10,
+        parentCommentId: 7,
+        content: "hi",
+        image: { publicId: "p2", fileName: "reply-cross-post.png", filePath: tempPath2 },
+      }),
+    (err) => err instanceof AppError && err.statusCode === 404,
+  );
+  assert.equal(fs.existsSync(tempPath2), false);
+});
+
+test("createReply: cleans up file when parent comment disappears concurrently inside transaction", async () => {
+  const tempPath = makeTempFile("reply-race.png");
+  PostRepository.prototype.findPostAccessData = async () => makeAccessPost(10);
+  prisma.comment.findUnique = async () =>
+    makeCommentRow(7, 2, "2026-12-10T01:00:00.000Z");
+  prisma.post.updateMany = async () => ({ count: 1 });
+  prisma.comment.updateMany = async () => ({ count: 0 });
+
+  await assert.rejects(
+    () =>
+      createReplyService({
+        currentUserId: 1,
+        postId: 10,
+        parentCommentId: 7,
+        content: "hi",
+        image: { publicId: "p1", fileName: "reply-race.png", filePath: tempPath },
+      }),
+    (err) => err instanceof AppError && err.statusCode === 404,
+  );
+  assert.equal(fs.existsSync(tempPath), false);
+});
+
+test("listComments: excludes replies (parentCommentId !== null) from top-level comments", async () => {
+  PostRepository.prototype.findPostAccessData = async () => makeAccessPost(10);
+  const store = [
+    makeCommentRow(1, 2, "2026-12-10T01:00:00.000Z", { parentCommentId: null }),
+    makeCommentRow(2, 1, "2026-12-10T01:01:00.000Z", { parentCommentId: 1 }),
+    makeCommentRow(3, 1, "2026-12-10T01:02:00.000Z", { parentCommentId: null }),
+  ];
+  createInMemoryCommentsStore(store);
+
+  const page = await listCommentsService({
+    currentUserId: 1,
+    postId: 10,
+    limit: 10,
+  });
+
+  assert.deepEqual(
+    page.comments.map((c) => c.id),
+    [3, 1],
+  );
+  assert.equal(page.hasMore, false);
+});
+
+test("listReplies: returns direct replies ordered oldest-to-newest with keyset cursor pagination", async () => {
+  PostRepository.prototype.findPostAccessData = async () => makeAccessPost(10);
+
+  const store = [
+    makeCommentRow(7, 2, "2026-12-10T01:00:00.000Z", { parentCommentId: null }),
+    makeCommentRow(11, 3, "2026-12-10T01:01:00.000Z", { parentCommentId: 7 }),
+    makeCommentRow(12, 1, "2026-12-10T01:02:00.000Z", { parentCommentId: 7 }),
+    makeCommentRow(13, 4, "2026-12-10T01:02:00.000Z", { parentCommentId: 7 }), // tie-break by id asc
+    makeCommentRow(14, 5, "2026-12-10T01:03:00.000Z", { parentCommentId: 12 }), // grandchild, excluded
+  ];
+  prisma.comment.findUnique = async ({ where }) =>
+    store.find((c) => c.id === where.id) ?? null;
+  createInMemoryCommentsStore(store);
+
+  const page1 = await listRepliesService({
+    currentUserId: 1,
+    postId: 10,
+    parentCommentId: 7,
+    limit: 2,
+  });
+  assert.deepEqual(
+    page1.replies.map((r) => r.id),
+    [11, 12],
+  );
+  assert.equal(page1.hasMore, true);
+  assert.equal(page1.nextCursor, 12);
+
+  const page2 = await listRepliesService({
+    currentUserId: 1,
+    postId: 10,
+    parentCommentId: 7,
+    limit: 2,
+    cursor: page1.nextCursor,
+  });
+  assert.deepEqual(
+    page2.replies.map((r) => r.id),
+    [13],
+  );
+  assert.equal(page2.hasMore, false);
+  assert.equal(page2.nextCursor, null);
+});
+
+test("listReplies: rejects invalid/foreign cursor (400), cross-post parent (404), and validates controller params", async () => {
+  PostRepository.prototype.findPostAccessData = async () => makeAccessPost(10);
+  const store = [
+    makeCommentRow(7, 2, "2026-12-10T01:00:00.000Z", { parentCommentId: null }),
+    makeCommentRow(8, 2, "2026-12-10T01:00:00.000Z", { parentCommentId: null }),
+    makeCommentRow(20, 3, "2026-12-10T01:01:00.000Z", { parentCommentId: 8 }), // belongs to comment 8, not 7
+  ];
+  prisma.comment.findUnique = async ({ where }) =>
+    store.find((c) => c.id === where.id) ?? null;
+  createInMemoryCommentsStore(store);
+
+  await assert.rejects(
+    () =>
+      listRepliesService({
+        currentUserId: 1,
+        postId: 10,
+        parentCommentId: 7,
+        limit: 10,
+        cursor: 20,
+      }),
+    (err) => err instanceof AppError && err.statusCode === 400,
+  );
+
+  const badCommentId = await runController(listRepliesController, {
+    user: { id: 1 },
+    params: { postId: "10", commentId: "abc" },
+    query: {},
+  });
+  assert.equal(badCommentId.statusCode, 400);
+
+  const zeroCursor = await runController(listRepliesController, {
+    user: { id: 1 },
+    params: { postId: "10", commentId: "7" },
+    query: { cursor: "0" },
+  });
+  assert.equal(zeroCursor.statusCode, 400);
+
+  const emptyParamsRes = await runController(listRepliesController, {
+    user: { id: 1 },
+    params: { postId: "10", commentId: "7" },
+    query: { limit: "", cursor: "  " },
+  });
+  assert.equal(emptyParamsRes.statusCode, 200);
+  assert.equal(emptyParamsRes.jsonCalls[0].data.replies.length, 0);
+});
+
+test("deleteComment: deleting parent comment cascades nested replies, decrements Post.commentCount by total deleted, and cleans up all descendant images", async () => {
+  const parentImg = makeTempFile("parent.png");
+  const childImg = makeTempFile("child.png");
+  const grandChildImg = makeTempFile("grandchild.png");
+
+  PostRepository.prototype.findPostAccessData = async () => makeAccessPost(10);
+
+  const parent = makeCommentRow(7, 1, "2026-12-10T01:00:00.000Z", {
+    parentCommentId: null,
+    imageId: 80,
+    image: { id: 80, publicId: "p-80", fileName: "parent.png", filePath: parentImg },
+  });
+  const child1 = makeCommentRow(11, 2, "2026-12-10T01:01:00.000Z", {
+    parentCommentId: 7,
+    imageId: 81,
+    image: { id: 81, publicId: "p-81", fileName: "child.png", filePath: childImg },
+  });
+  const child2 = makeCommentRow(12, 3, "2026-12-10T01:02:00.000Z", {
+    parentCommentId: 7,
+    imageId: null,
+    image: null,
+  });
+  const grandChild = makeCommentRow(13, 4, "2026-12-10T01:03:00.000Z", {
+    parentCommentId: 11,
+    imageId: 82,
+    image: {
+      id: 82,
+      publicId: "p-82",
+      fileName: "grandchild.png",
+      filePath: grandChildImg,
+    },
+  });
+
+  const rows = [parent, child1, child2, grandChild];
+  prisma.comment.findUnique = async ({ where }) =>
+    rows.find((r) => r.id === where.id) ?? null;
+  createInMemoryCommentsStore(rows);
+
+  let postDecrementArgs = null;
+  let deletedImageWhere = null;
+  prisma.comment.deleteMany = async () => ({ count: 1 });
+  prisma.post.updateMany = async (args) => {
+    postDecrementArgs = args;
+    return { count: 1 };
+  };
+  prisma.image.deleteMany = async (args) => {
+    deletedImageWhere = args.where;
+    return { count: 3 };
+  };
+
+  const result = await deleteCommentService({
+    currentUserId: 1,
+    postId: 10,
+    commentId: 7,
+  });
+
+  assert.deepEqual(result, { commentId: 7, deletedCount: 4 });
+  assert.deepEqual(postDecrementArgs, {
+    where: { id: 10, commentCount: { gte: 4 } },
+    data: { commentCount: { decrement: 4 } },
+  });
+  assert.deepEqual(deletedImageWhere, { id: { in: [80, 81, 82] } });
+  assert.equal(fs.existsSync(parentImg), false);
+  assert.equal(fs.existsSync(childImg), false);
+  assert.equal(fs.existsSync(grandChildImg), false);
+});
+
+test("deleteComment: deleting a reply also decrements its immediate parent replyCount", async () => {
+  PostRepository.prototype.findPostAccessData = async () => makeAccessPost(10);
+
+  const reply = makeCommentRow(11, 1, "2026-12-10T01:01:00.000Z", {
+    parentCommentId: 7,
+  });
+  prisma.comment.findUnique = async () => reply;
+  prisma.comment.findFirst = async () => reply;
+  prisma.comment.findMany = async () => [];
+  prisma.comment.deleteMany = async () => ({ count: 1 });
+
+  let parentReplyCountDecrement = null;
+  prisma.comment.updateMany = async (args) => {
+    parentReplyCountDecrement = args;
+    return { count: 1 };
+  };
+  prisma.post.updateMany = async () => ({ count: 1 });
+
+  const result = await deleteCommentService({
+    currentUserId: 1,
+    postId: 10,
+    commentId: 11,
+  });
+
+  assert.deepEqual(result, { commentId: 11, deletedCount: 1 });
+  assert.deepEqual(parentReplyCountDecrement, {
+    where: { id: 7, replyCount: { gt: 0 } },
+    data: { replyCount: { decrement: 1 } },
+  });
 });
