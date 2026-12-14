@@ -20,6 +20,10 @@ import updateCommentController from "./comments/update-comment/controller";
 import deleteCommentController from "./comments/delete-comment/controller";
 import createReplyController from "./comments/create-reply/controller";
 import listRepliesController from "./comments/list-replies/controller";
+import toggleReactController from "./reacts/toggle-react/controller";
+import { toggleReactSchema } from "./reacts/toggle-react/validation";
+import listReactsController from "./reacts/list-reacts/controller";
+import removeReactController from "./reacts/remove-react/controller";
 
 const postRouter = Router();
 
@@ -48,6 +52,11 @@ postRouter.delete("/:postId/comments/:commentId", deleteCommentController); // D
 // Comment Replies
 postRouter.post("/:postId/comments/:commentId/replies", upload.single("image"), createReplyController); // Add comment reply
 postRouter.get("/:postId/comments/:commentId/replies", listRepliesController); // List comment replies
+
+// Reactions
+postRouter.post("/:postId/reacts", validate(toggleReactSchema), toggleReactController); // Toggle post reaction
+postRouter.get("/:postId/reacts", listReactsController); // List post reactions
+postRouter.delete("/:postId/reacts", removeReactController); // Remove post reaction
 
 // Single Post (keep /:postId last)
 postRouter.get("/:postId", getPostByIdController); // Get post details
