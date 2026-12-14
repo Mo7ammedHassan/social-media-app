@@ -3,6 +3,11 @@ import CommentRepository from "../../../../Repositories/comment.repository";
 import PostRepository, { PostStatus } from "../../../../Repositories/post.repository";
 import AppError from "../../../../utils/app-error";
 import canViewPost, { PostAccessData } from "../../can-view-post";
+import { notifySafely } from "../../../notifications/notify";
+import {
+  NotificationActionType,
+  NotificationEntityType,
+} from "../../../../enums/notification.enum";
 import { CreateReplyInput } from "./types";
 
 const postRepo = new PostRepository();
@@ -57,8 +62,9 @@ const createReplyService = async ({
     throw new AppError("Parent comment not found", 404);
   }
 
+  let createdReply;
   try {
-    return await commentRepo.createReplyAndIncrementCounts({
+    createdReply = await commentRepo.createReplyAndIncrementCounts({
       postId,
       parentCommentId,
       userId: currentUserId,
@@ -69,6 +75,17 @@ const createReplyService = async ({
     await cleanupUploadedFile(image);
     throw error;
   }
+
+  await notifySafely({
+    recipientId: parentComment.userId,
+    actorId: currentUserId,
+    actionType: NotificationActionType.COMMENT_REPLY,
+    entityType: NotificationEntityType.COMMENT,
+    entityId: parentCommentId,
+    content: "replied to your comment",
+  });
+
+  return createdReply;
 };
 
 export default createReplyService;

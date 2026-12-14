@@ -3,6 +3,11 @@ import PostRepository, { PostStatus } from "../../../../../Repositories/post.rep
 import ReactRepository from "../../../../../Repositories/react.repository";
 import AppError from "../../../../../utils/app-error";
 import canViewPost, { PostAccessData } from "../../../can-view-post";
+import { notifySafely } from "../../../../notifications/notify";
+import {
+  NotificationActionType,
+  NotificationEntityType,
+} from "../../../../../enums/notification.enum";
 import { ToggleCommentReactInput } from "./types";
 
 const postRepo = new PostRepository();
@@ -48,12 +53,25 @@ const toggleCommentReactService = async ({
     throw new AppError("Comment not found", 404);
   }
 
-  return await reactRepo.toggleCommentReact({
+  const result = await reactRepo.toggleCommentReact({
     postId,
     commentId,
     userId: currentUserId,
     reactType,
   });
+
+  if (result.action === "added" || result.action === "updated") {
+    await notifySafely({
+      recipientId: comment.userId,
+      actorId: currentUserId,
+      actionType: NotificationActionType.COMMENT_REACT,
+      entityType: NotificationEntityType.COMMENT,
+      entityId: commentId,
+      content: `reacted with ${reactType} on your comment`,
+    });
+  }
+
+  return result;
 };
 
 export default toggleCommentReactService;

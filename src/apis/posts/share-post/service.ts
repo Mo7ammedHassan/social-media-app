@@ -7,6 +7,11 @@ import PostRepository, {
 import AppError from "../../../utils/app-error";
 import canViewPost, { PostAccessData } from "../can-view-post";
 import { resolveGroupPostStatus } from "../../group/posts/create-post/service";
+import { notifyGroupModeratorsSafely, notifySafely } from "../../notifications/notify";
+import {
+  NotificationActionType,
+  NotificationEntityType,
+} from "../../../enums/notification.enum";
 import { CreateShareDTO } from "./types";
 
 const postRepo = new PostRepository();
@@ -121,7 +126,7 @@ const createShareService = async (data: CreateShareDTO) => {
       ? PostStatus.approved
       : await resolveGroupPostStatus(data.groupId, data.userId);
 
-  return postRepo.createShareAndIncrementRoot({
+  const sharedPost = await postRepo.createShareAndIncrementRoot({
     userId: data.userId,
     groupId: data.groupId,
     status,
@@ -129,6 +134,39 @@ const createShareService = async (data: CreateShareDTO) => {
     sharedFromPostId: source.type === PostType.shared ? source.id : null,
     commentOnPost: data.commentOnPost,
   });
+
+  await notifySafely({
+    recipientId: root.userId,
+    actorId: data.userId,
+    actionType: NotificationActionType.POST_SHARED,
+    entityType: NotificationEntityType.POST,
+    entityId: sharedPost.id,
+    content: "shared your post",
+  });
+
+  if (source.type === PostType.shared && source.userId !== root.userId) {
+    await notifySafely({
+      recipientId: source.userId,
+      actorId: data.userId,
+      actionType: NotificationActionType.POST_SHARED,
+      entityType: NotificationEntityType.POST,
+      entityId: sharedPost.id,
+      content: "shared a post you shared",
+    });
+  }
+
+  if (data.groupId !== null && status === PostStatus.pending) {
+    await notifyGroupModeratorsSafely({
+      groupId: data.groupId,
+      actorId: data.userId,
+      actionType: NotificationActionType.GROUP_POST_PENDING,
+      entityType: NotificationEntityType.POST,
+      entityId: sharedPost.id,
+      content: "submitted a post for group review",
+    });
+  }
+
+  return sharedPost;
 };
 
 export default createShareService;

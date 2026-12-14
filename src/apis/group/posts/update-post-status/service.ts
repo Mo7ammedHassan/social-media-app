@@ -4,6 +4,11 @@ import PostRepository, {
 } from "../../../../Repositories/post.repository";
 import GroupRole from "../../../../enums/group-role";
 import AppError from "../../../../utils/app-error";
+import { notifySafely } from "../../../notifications/notify";
+import {
+  NotificationActionType,
+  NotificationEntityType,
+} from "../../../../enums/notification.enum";
 import { UpdateGroupPostStatusDTO } from "./types";
 
 const groupRepo = new GroupRepository();
@@ -43,6 +48,20 @@ const updateGroupPostStatusService = async (data: UpdateGroupPostStatusDTO) => {
   if (!updatedPost) {
     throw new AppError("Post is no longer pending review", 409);
   }
+
+  const isApproved = data.status === PostStatus.approved;
+  await notifySafely({
+    recipientId: updatedPost.userId,
+    actorId: data.actorId,
+    actionType: isApproved
+      ? NotificationActionType.GROUP_POST_APPROVED
+      : NotificationActionType.GROUP_POST_REJECTED,
+    entityType: NotificationEntityType.POST,
+    entityId: data.postId,
+    content: isApproved
+      ? "approved your post in the group"
+      : "rejected your post in the group",
+  });
 
   return updatedPost;
 };

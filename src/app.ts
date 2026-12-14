@@ -7,6 +7,7 @@ import postRouter from "./apis/posts/post.route";
 import groupRouter from "./apis/group/router";
 import friendRouter from "./apis/friend/router";
 import userRouter from "./apis/user/user.router";
+import notificationsRouter from "./apis/notifications/router";
 import cors from "cors";
 const app = express();
 
@@ -33,6 +34,7 @@ app.use("/group", groupRouter);
 app.use("/friends", friendRouter);
 
 app.use("/user", userRouter);
+app.use("/notifications", notificationsRouter);
 app.use(globalErrorHandler);
 
 app.listen(environment.PORT, () => {

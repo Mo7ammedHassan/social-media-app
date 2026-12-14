@@ -2,6 +2,11 @@ import friendShipStatus from "../../../enums/friend-ship-status";
 import FriendRepository from "../../../Repositories/friends.repository";
 import UserRepository from "../../../Repositories/user.repository";
 import AppError from "../../../utils/app-error";
+import { notifySafely } from "../../notifications/notify";
+import {
+  NotificationActionType,
+  NotificationEntityType,
+} from "../../../enums/notification.enum";
 
 const friendRepo = new FriendRepository();
 const userRepo = new UserRepository();
@@ -42,11 +47,27 @@ const sendRequestService = async (senderId: number, receiverId: number) => {
         senderId,
         receiverId,
       );
+      await notifySafely({
+        recipientId: receiverId,
+        actorId: senderId,
+        actionType: NotificationActionType.FRIEND_REQUEST_RECEIVED,
+        entityType: NotificationEntityType.USER,
+        entityId: senderId,
+        content: "sent you a friend request",
+      });
       return;
     }
     throw new AppError("Cannot send friend request", 400);
   }
   await friendRepo.sendRequest(senderId, receiverId);
+  await notifySafely({
+    recipientId: receiverId,
+    actorId: senderId,
+    actionType: NotificationActionType.FRIEND_REQUEST_RECEIVED,
+    entityType: NotificationEntityType.USER,
+    entityId: senderId,
+    content: "sent you a friend request",
+  });
 };
 
 export default sendRequestService;

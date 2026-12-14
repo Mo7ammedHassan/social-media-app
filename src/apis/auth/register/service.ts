@@ -8,6 +8,11 @@ import UserRepository from "../../../Repositories/user.repository";
 import LoginSessionRepository from "../../../Repositories/login-session.repository";
 import ProfileRepository from "../../../Repositories/profile.repository";
 import createSlugFromName from "../../../utils/create-slug-from-name";
+import { notifySafely } from "../../notifications/notify";
+import {
+  NotificationActionType,
+  NotificationEntityType,
+} from "../../../enums/notification.enum";
 
 const userRepo = new UserRepository();
 const loginSessionRepo = new LoginSessionRepository();
@@ -67,6 +72,15 @@ export const registerUser = async (
 
   // 5. ميزة الفيسبوك: إنشاء البروفايل تلقائياً لليوزر الجديد
   await profileRepo.createProfileForUser(userId, dateOfBirth);
+
+  await notifySafely({
+    recipientId: userId,
+    actorId: userId,
+    actionType: NotificationActionType.ACCOUNT_WELCOME,
+    entityType: NotificationEntityType.USER,
+    entityId: userId,
+    content: "Welcome to Facebook Clone! Your account has been created.",
+  });
 
   return { token, refreshToken, expireAt, user: newUser };
 };

@@ -429,5 +429,20 @@ class GroupRepository {
       },
     });
   }
+
+  async getGroupModeratorIds(groupId: number): Promise<number[]> {
+    const members = await prisma.membersOfGroup.findMany({
+      where: {
+        groupId,
+        leavedAt: null,
+        role: { in: [GroupRole.owner, GroupRole.admin] },
+      },
+      select: {
+        userId: true,
+      },
+    });
+
+    return members.map((member) => member.userId);
+  }
 }
 export default GroupRepository;

@@ -1,6 +1,11 @@
 import GroupRole from "../../../../enums/group-role";
 import GroupRepository from "../../../../Repositories/group.repository";
 import AppError from "../../../../utils/app-error";
+import { notifySafely } from "../../../notifications/notify";
+import {
+  NotificationActionType,
+  NotificationEntityType,
+} from "../../../../enums/notification.enum";
 const groupRepo = new GroupRepository();
 const updateRoleService = async (
   groupId: number,
@@ -28,7 +33,18 @@ const updateRoleService = async (
   if(target.role===GroupRole.owner && role===GroupRole.owner)
     throw new AppError("You can't change role of owner", 400);
 
-  return await groupRepo.updateMemberRole(groupId, targetUserId, role);
+  const updated = await groupRepo.updateMemberRole(groupId, targetUserId, role);
+
+  await notifySafely({
+    recipientId: targetUserId,
+    actorId,
+    actionType: NotificationActionType.GROUP_ROLE_UPDATED,
+    entityType: NotificationEntityType.GROUP,
+    entityId: groupId,
+    content: `updated your group role to ${role}`,
+  });
+
+  return updated;
 };
 
 export default updateRoleService;

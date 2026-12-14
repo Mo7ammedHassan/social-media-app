@@ -2,6 +2,11 @@ import GroupRepository from "../../../../Repositories/group.repository";
 import AppError from "../../../../utils/app-error";
 import GroupRole from "../../../../enums/group-role";
 import GroupStatusRequest from "../../../../enums/group-status-requests";
+import { notifySafely } from "../../../notifications/notify";
+import {
+  NotificationActionType,
+  NotificationEntityType,
+} from "../../../../enums/notification.enum";
 const groupRepo = new GroupRepository();
 
 const updateGroupRequestStatusService = async (
@@ -34,13 +39,23 @@ const updateGroupRequestStatusService = async (
   if (request.status === status)
     throw new AppError(`This request is already ${status.toLowerCase()}`, 400);
 
-  if (status === GroupStatusRequest.accepted)
-    return await groupRepo.acceptGroupRequest(
+  if (status === GroupStatusRequest.accepted) {
+    const accepted = await groupRepo.acceptGroupRequest(
       requestId,
       groupId,
       requesterId,
       actorId,
     );
+    await notifySafely({
+      recipientId: requesterId,
+      actorId,
+      actionType: NotificationActionType.GROUP_JOIN_ACCEPTED,
+      entityType: NotificationEntityType.GROUP,
+      entityId: groupId,
+      content: "accepted your request to join the group",
+    });
+    return accepted;
+  }
 
   if (status === GroupStatusRequest.rejected)
     return await groupRepo.rejectGroupRequest(requestId, actorId);

@@ -3,6 +3,11 @@ import CommentRepository from "../../../../Repositories/comment.repository";
 import PostRepository, { PostStatus } from "../../../../Repositories/post.repository";
 import AppError from "../../../../utils/app-error";
 import canViewPost, { PostAccessData } from "../../can-view-post";
+import { notifySafely } from "../../../notifications/notify";
+import {
+  NotificationActionType,
+  NotificationEntityType,
+} from "../../../../enums/notification.enum";
 import { CreateCommentInput } from "./types";
 
 const postRepo = new PostRepository();
@@ -64,6 +69,15 @@ const createCommentService = async ({
     await cleanupUploadedFile(image);
     throw new AppError("Post not found or not available for commenting", 404);
   }
+
+  await notifySafely({
+    recipientId: post.userId,
+    actorId: currentUserId,
+    actionType: NotificationActionType.POST_COMMENT,
+    entityType: NotificationEntityType.POST,
+    entityId: postId,
+    content: "commented on your post",
+  });
 
   return createdComment;
 };

@@ -1,5 +1,10 @@
 import GroupRepository from "../../../../Repositories/group.repository";
 import AppError from "../../../../utils/app-error";
+import { notifyGroupModeratorsSafely } from "../../../notifications/notify";
+import {
+  NotificationActionType,
+  NotificationEntityType,
+} from "../../../../enums/notification.enum";
 
 const groupRepo = new GroupRepository();
 
@@ -28,11 +33,20 @@ const requestJoinToGroupService = async (groupId: number, userId: number) => {
         400,
       );
   }
-  if (!group.isOpen) 
-    return await groupRepo.requestJoinToGroup(groupId, userId);
-  
-  else 
+  if (!group.isOpen) {
+    const request = await groupRepo.requestJoinToGroup(groupId, userId);
+    await notifyGroupModeratorsSafely({
+      groupId,
+      actorId: userId,
+      actionType: NotificationActionType.GROUP_JOIN_REQUEST,
+      entityType: NotificationEntityType.GROUP,
+      entityId: groupId,
+      content: "requested to join the group",
+    });
+    return request;
+  } else {
     return await groupRepo.addUser(groupId, userId);
+  }
 };
 
 export default requestJoinToGroupService;

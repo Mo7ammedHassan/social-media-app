@@ -5,6 +5,11 @@ import PostRepository, {
 } from "../../../../Repositories/post.repository";
 import GroupRole from "../../../../enums/group-role";
 import AppError from "../../../../utils/app-error";
+import { notifyGroupModeratorsSafely } from "../../../notifications/notify";
+import {
+  NotificationActionType,
+  NotificationEntityType,
+} from "../../../../enums/notification.enum";
 import { CreatePostDTO } from "./types";
 
 const postRepo = new PostRepository();
@@ -53,11 +58,25 @@ const createPostService = async (data: CreatePostDTO) => {
     throw error;
   }
 
+  let createdPost;
   try {
-    return await postRepo.create({ ...data, status });
+    createdPost = await postRepo.create({ ...data, status });
   } catch (error) {
     await cleanupUploadedFiles(data.images);
     throw error;
   }
+
+  if (status === PostStatus.pending) {
+    await notifyGroupModeratorsSafely({
+      groupId: data.groupId,
+      actorId: data.userId,
+      actionType: NotificationActionType.GROUP_POST_PENDING,
+      entityType: NotificationEntityType.POST,
+      entityId: createdPost.id,
+      content: "submitted a post for group review",
+    });
+  }
+
+  return createdPost;
 };
 export default createPostService;

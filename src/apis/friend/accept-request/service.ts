@@ -1,6 +1,11 @@
 import friendShipStatus from "../../../enums/friend-ship-status";
 import FriendRepository from "../../../Repositories/friends.repository";
 import AppError from "../../../utils/app-error";
+import { notifySafely } from "../../notifications/notify";
+import {
+  NotificationActionType,
+  NotificationEntityType,
+} from "../../../enums/notification.enum";
 
 const friendRepo = new FriendRepository();
 
@@ -29,6 +34,15 @@ const acceptRequestService = async (userId: number, requesterId: number) => {
   if (result.count === 0) {
     throw new AppError("No pending friend request found", 400);
   }
+
+  await notifySafely({
+    recipientId: requesterId,
+    actorId: userId,
+    actionType: NotificationActionType.FRIEND_REQUEST_ACCEPTED,
+    entityType: NotificationEntityType.USER,
+    entityId: userId,
+    content: "accepted your friend request",
+  });
 
   return result;
 };
