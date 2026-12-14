@@ -160,17 +160,26 @@ model React {
   id        Int    @id @default(autoincrement())
   reactType String
 
-  postId Int
-  post   Post @relation(fields: [postId], references: [id], onDelete: Cascade)
-  userId Int
-  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  postId    Int?
+  post      Post?    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  commentId Int?
+  comment   Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([postId, userId])
+  @@unique([commentId, userId])
 }
 
 model Comment {
   id         Int      @id @default(autoincrement())
   content    String
+  loveCount  Int      @default(0)
+  hahaCount  Int      @default(0)
+  eggCount   Int      @default(0)
+  wowCount   Int      @default(0)
+  sadCount   Int      @default(0)
+  angryCount Int      @default(0)
   replyCount Int      @default(0)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -185,6 +194,7 @@ model Comment {
   parentCommentId Int?
   parentComment   Comment?  @relation("CommentReplies", fields: [parentCommentId], references: [id], onDelete: Cascade)
   replies         Comment[] @relation("CommentReplies")
+  reacts          React[]
 
   @@index([postId, parentCommentId, createdAt])
   @@index([parentCommentId, createdAt])
