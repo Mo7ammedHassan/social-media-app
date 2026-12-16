@@ -1,9 +1,10 @@
-import { number } from "zod";
-import { Prisma } from "../../generated/prisma/browser";
+import type { Prisma } from "../../generated/prisma/client";
 import prisma from "../config/prisma-client.config";
 import GroupRole from "../enums/group-role";
 import GroupStatusRequest from "../enums/group-status-requests";
 import postStatus from "../enums/post-status";
+
+class OwnershipTransferTargetMissingError extends Error {}
 
 interface ICreateGroup {
   name: string;
@@ -328,7 +329,6 @@ class GroupRepository {
           select: {
             id: true,
             name: true,
-            joinAt: true,
             image: {
               select: {
                 filePath: true,
@@ -443,6 +443,269 @@ class GroupRepository {
     });
 
     return members.map((member) => member.userId);
+  }
+
+  async cancelPendingJoinRequest(groupId: number, userId: number) {
+    return await prisma.groupJoinRequest.deleteMany({
+      where: {
+        groupId,
+        userId,
+        status: GroupStatusRequest.pending,
+      },
+    });
+  }
+
+  async updateGroup(data: {
+    groupId: number;
+    name?: string;
+    description?: string | null;
+    rules?: string | null;
+    isOpen?: boolean;
+    isPrivate?: boolean;
+    canAnyOneWritePost?: boolean;
+    newCover?: { publicId: string; fileName: string; filePath: string };
+    removeCover?: boolean;
+  }) {
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.group.findUnique({
+        where: { id: data.groupId },
+        select: {
+          id: true,
+          coverId: true,
+          cover: { select: { id: true, filePath: true } },
+        },
+      });
+      if (!existing) {
+        return null;
+      }
+
+      const updateData: Prisma.GroupUpdateInput = {};
+      if (data.name !== undefined) updateData.name = data.name;
+      if (data.description !== undefined)
+        updateData.description = data.description;
+      if (data.rules !== undefined) updateData.rules = data.rules;
+      if (data.isOpen !== undefined) updateData.isOpen = data.isOpen;
+      if (data.isPrivate !== undefined) updateData.isPrivate = data.isPrivate;
+      if (data.canAnyOneWritePost !== undefined)
+        updateData.canAnyOneWritePost = data.canAnyOneWritePost;
+
+      let oldCoverId: number | null = null;
+      let deletedImagePath: string | null = null;
+
+      if (data.newCover) {
+        const createdCover = await tx.image.create({
+          data: {
+            publicId: data.newCover.publicId,
+            fileName: data.newCover.fileName,
+            filePath: data.newCover.filePath,
+          },
+        });
+        updateData.cover = { connect: { id: createdCover.id } };
+        if (existing.coverId !== null) {
+          oldCoverId = existing.coverId;
+          deletedImagePath = existing.cover?.filePath ?? null;
+        }
+      } else if (data.removeCover && existing.coverId !== null) {
+        updateData.cover = { disconnect: true };
+        oldCoverId = existing.coverId;
+        deletedImagePath = existing.cover?.filePath ?? null;
+      }
+
+      const updatedGroup = await tx.group.update({
+        where: { id: data.groupId },
+        data: updateData,
+        include: {
+          cover: {
+            select: {
+              id: true,
+              publicId: true,
+              fileName: true,
+              filePath: true,
+            },
+          },
+        },
+      });
+
+      if (oldCoverId !== null) {
+        await tx.image.deleteMany({
+          where: { id: oldCoverId },
+        });
+      }
+
+      return { group: updatedGroup, deletedImagePath };
+    });
+  }
+
+  async transferOwnership(
+    groupId: number,
+    currentOwnerId: number,
+    targetUserId: number,
+  ): Promise<"transferred" | "owner_changed" | "target_missing"> {
+    try {
+      return await prisma.$transaction(async (tx) => {
+        const demoted = await tx.membersOfGroup.updateMany({
+          where: {
+            groupId,
+            userId: currentOwnerId,
+            leavedAt: null,
+            role: GroupRole.owner,
+          },
+          data: { role: GroupRole.admin },
+        });
+
+        if (demoted.count === 0) {
+          return "owner_changed";
+        }
+
+        const promoted = await tx.membersOfGroup.updateMany({
+          where: {
+            groupId,
+            userId: targetUserId,
+            leavedAt: null,
+          },
+          data: { role: GroupRole.owner },
+        });
+
+        if (promoted.count === 0) {
+          throw new OwnershipTransferTargetMissingError();
+        }
+
+        return "transferred";
+      });
+    } catch (error) {
+      if (error instanceof OwnershipTransferTargetMissingError) {
+        return "target_missing";
+      }
+      throw error;
+    }
+  }
+
+  async kickMember(groupId: number, targetUserId: number) {
+    return await prisma.membersOfGroup.updateMany({
+      where: {
+        groupId,
+        userId: targetUserId,
+        leavedAt: null,
+      },
+      data: {
+        leavedAt: new Date(),
+      },
+    });
+  }
+
+  async getMyGroups(userId: number, limit: number, cursor?: number) {
+    return await prisma.membersOfGroup.findMany({
+      where: {
+        userId,
+        leavedAt: null,
+      },
+      orderBy: [{ id: "desc" }],
+      take: limit + 1,
+      ...(cursor !== undefined
+        ? {
+            cursor: { id: cursor },
+            skip: 1,
+          }
+        : {}),
+      select: {
+        id: true,
+        role: true,
+        joinedAt: true,
+        group: {
+          select: {
+            id: true,
+            name: true,
+            description: true,
+            isOpen: true,
+            isPrivate: true,
+            canAnyOneWritePost: true,
+            createdAt: true,
+            cover: { select: { filePath: true } },
+            _count: {
+              select: {
+                members: { where: { leavedAt: null } },
+                posts: {
+                  where: { status: postStatus.approved, deletedAt: null },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  async searchGroups(query: string, limit: number, cursor?: number) {
+    return await prisma.group.findMany({
+      where: {
+        OR: [
+          { name: { contains: query, mode: "insensitive" } },
+          { description: { contains: query, mode: "insensitive" } },
+        ],
+      },
+      orderBy: [{ id: "desc" }],
+      take: limit + 1,
+      ...(cursor !== undefined
+        ? {
+            cursor: { id: cursor },
+            skip: 1,
+          }
+        : {}),
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        isOpen: true,
+        isPrivate: true,
+        canAnyOneWritePost: true,
+        createdAt: true,
+        cover: { select: { filePath: true } },
+        _count: {
+          select: {
+            members: { where: { leavedAt: null } },
+          },
+        },
+      },
+    });
+  }
+
+  async getUserGroupStatuses(userId: number, groupIds: number[]) {
+    if (groupIds.length === 0) {
+      return {
+        memberships: new Map<number, string>(),
+        requests: new Map<number, string>(),
+      };
+    }
+
+    const [memberRows, requestRows] = await Promise.all([
+      prisma.membersOfGroup.findMany({
+        where: {
+          userId,
+          groupId: { in: groupIds },
+          leavedAt: null,
+        },
+        select: { groupId: true, role: true },
+      }),
+      prisma.groupJoinRequest.findMany({
+        where: {
+          userId,
+          groupId: { in: groupIds },
+        },
+        select: { groupId: true, status: true },
+      }),
+    ]);
+
+    const memberships = new Map<number, string>();
+    for (const row of memberRows) {
+      memberships.set(row.groupId, row.role);
+    }
+
+    const requests = new Map<number, string>();
+    for (const row of requestRows) {
+      requests.set(row.groupId, row.status);
+    }
+
+    return { memberships, requests };
   }
 }
 export default GroupRepository;
