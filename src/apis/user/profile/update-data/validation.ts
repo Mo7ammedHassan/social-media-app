@@ -1,40 +1,73 @@
 import { z } from "zod";
 
-export const updateProfileSchema = z.object({
-  body: z.object({
+const isValidDateInput = (value: string): boolean => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split("-").map(Number);
+    const utcDate = new Date(Date.UTC(year, month - 1, day));
+    return (
+      utcDate.getUTCFullYear() === year &&
+      utcDate.getUTCMonth() === month - 1 &&
+      utcDate.getUTCDate() === day
+    );
+  }
+
+  return !Number.isNaN(Date.parse(value));
+};
+
+const toUtcDate = (value: string): Date => {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split("-").map(Number);
+    return new Date(Date.UTC(year, month - 1, day));
+  }
+  return new Date(value);
+};
+
+const isAtLeastTenYearsOld = (dob: Date): boolean => {
+  const today = new Date();
+  let age = today.getFullYear() - dob.getUTCFullYear();
+  const monthDiff = today.getMonth() - dob.getUTCMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getUTCDate())) {
+    age--;
+  }
+  return age >= 10;
+};
+
+export const updateProfileSchema = z
+  .object({
     bio: z
       .string()
-      .max(160, { message: "Bio must not exceed 160 characters" })
+      .trim()
+      .max(160, { error: "Bio must not exceed 160 characters" })
+      .nullable()
       .optional(),
 
     gender: z
       .enum(["male", "female"], {
-        message: "Gender must be either male or female",
+        error: "Gender must be either male or female",
       })
+      .nullable()
       .optional(),
 
     dateOfBirth: z
       .string()
-      .datetime({ message: "Invalid date format. Must be ISO string" })
-      .optional()
-      .refine(
-        (dateStr) => {
-          if (!dateStr) return true;
-          const dob = new Date(dateStr);
-          const age = new Date().getFullYear() - dob.getFullYear();
-          return age >= 13;
-        },
-        { message: "User must be at least 13 years old" },
-      ),
+      .trim()
+      .refine(isValidDateInput, {
+        error: "Invalid date format. Please use YYYY-MM-DD or ISO date string",
+      })
+      .transform(toUtcDate)
+      .refine(isAtLeastTenYearsOld, {
+        error: "User must be at least 10 years old",
+      })
+      .optional(),
 
-    city: z.string().max(100).optional(),
-    country: z.string().max(100).optional(),
-    school: z.string().max(150).optional(),
-    education: z.string().max(150).optional(),
-    work: z.string().max(150).optional(),
+    city: z.string().trim().max(100).nullable().optional(),
+    country: z.string().trim().max(100).nullable().optional(),
+    school: z.string().trim().max(150).nullable().optional(),
+    education: z.string().trim().max(150).nullable().optional(),
+    work: z.string().trim().max(150).nullable().optional(),
 
     isPrivate: z.boolean().optional(),
-  }),
-});
-
-// export type UpdateProfileDto = z.infer<typeof updateProfileSchema>["body"];
+  })
+  .refine((data) => Object.values(data).some((v) => v !== undefined), {
+    error: "At least one field must be provided to update",
+  });

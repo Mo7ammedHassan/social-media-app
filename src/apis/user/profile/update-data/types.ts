@@ -1,12 +1,12 @@
 interface updateProfileData {
   dateOfBirth?: Date;
-  bio?: string;
-  city?: string;
-  country?: string;
-  school?: string;
-  education?: string;
-  work?: string;
-  gender?: string;
+  bio?: string | null;
+  city?: string | null;
+  country?: string | null;
+  school?: string | null;
+  education?: string | null;
+  work?: string | null;
+  gender?: string | null;
   isPrivate?: boolean;
 }
 

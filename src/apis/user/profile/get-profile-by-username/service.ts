@@ -11,7 +11,7 @@ const getProfileByUsernameService = async (
   usernameTarget: string,
 ) => {
   const user = await userRepo.findByUsername(usernameTarget);
-  if (!user) throw new AppError("User not found", 404);
+  if (!user || user.deletedAt) throw new AppError("User not found", 404);
 
   const { profile, ...userData } = user;
 
@@ -29,6 +29,7 @@ const getProfileByUsernameService = async (
     return {
       user: {
         name: userData.name,
+        username: userData.username,
         publicId: userData.publicId,
         image: userData.image,
       },
@@ -44,6 +45,7 @@ const getProfileByUsernameService = async (
     user: {
       id: userData.id,
       name: userData.name,
+      username: userData.username,
       publicId: userData.publicId,
       image: userData.image,
     },

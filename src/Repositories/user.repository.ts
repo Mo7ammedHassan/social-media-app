@@ -204,6 +204,165 @@ class UserRepository {
       return true;
     });
   }
+
+  async updateAccountName(userId: number, name: string) {
+    return await prisma.$transaction(async (tx) => {
+      const existing = await tx.user.findFirst({
+        where: { id: userId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!existing) {
+        return null;
+      }
+
+      return await tx.user.update({
+        where: { id: userId },
+        data: { name },
+        select: {
+          id: true,
+          publicId: true,
+          username: true,
+          name: true,
+          email: true,
+          role: true,
+          isEmailVerified: true,
+          createdAt: true,
+          updatedAt: true,
+          image: { select: { filePath: true } },
+        },
+      });
+    });
+  }
+
+  private async findActiveUserImage(tx: Prisma.TransactionClient, userId: number) {
+    return await tx.user.findFirst({
+      where: { id: userId, deletedAt: null },
+      select: {
+        id: true,
+        imageId: true,
+        image: { select: { id: true, filePath: true } },
+      },
+    });
+  }
+
+  async updateAvatar(data: {
+    userId: number;
+    newImage: { publicId: string; fileName: string; filePath: string };
+  }) {
+    return await prisma.$transaction(async (tx) => {
+      const existingUser = await this.findActiveUserImage(tx, data.userId);
+      if (!existingUser) {
+        return null;
+      }
+
+      const createdImage = await tx.image.create({
+        data: {
+          publicId: data.newImage.publicId,
+          fileName: data.newImage.fileName,
+          filePath: data.newImage.filePath,
+        },
+      });
+
+      await tx.user.update({
+        where: { id: data.userId },
+        data: { imageId: createdImage.id },
+      });
+
+      if (existingUser.imageId !== null) {
+        await tx.image.deleteMany({
+          where: { id: existingUser.imageId },
+        });
+      }
+
+      return {
+        image: createdImage,
+        deletedImagePath: existingUser.image?.filePath ?? null,
+      };
+    });
+  }
+
+  async removeAvatar(userId: number) {
+    return await prisma.$transaction(async (tx) => {
+      const existingUser = await this.findActiveUserImage(tx, userId);
+      if (!existingUser) {
+        return null;
+      }
+
+      if (existingUser.imageId === null) {
+        return { removed: false as const, deletedImagePath: null };
+      }
+
+      await tx.user.update({
+        where: { id: userId },
+        data: { imageId: null },
+      });
+
+      await tx.image.deleteMany({
+        where: { id: existingUser.imageId },
+      });
+
+      return {
+        removed: true as const,
+        deletedImagePath: existingUser.image?.filePath ?? null,
+      };
+    });
+  }
+
+  async searchUsers(params: {
+    currentUserId: number;
+    query: string;
+    limit: number;
+    cursor?: number;
+  }) {
+    return await prisma.user.findMany({
+      where: {
+        deletedAt: null,
+        isBlocked: false,
+        id: { not: params.currentUserId },
+        OR: [
+          { name: { contains: params.query, mode: "insensitive" } },
+          { username: { contains: params.query, mode: "insensitive" } },
+          { email: { equals: params.query.toLowerCase() } },
+        ],
+      },
+      select: {
+        id: true,
+        publicId: true,
+        username: true,
+        name: true,
+        image: { select: { filePath: true } },
+        profile: { select: { isPrivate: true } },
+      },
+      orderBy: [{ id: "desc" }],
+      take: params.limit + 1,
+      ...(params.cursor ? { cursor: { id: params.cursor }, skip: 1 } : {}),
+    });
+  }
+
+  async softDeleteAccountAndRevokeSessions(userId: number): Promise<boolean> {
+    return await prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const updated = await tx.user.updateMany({
+        where: { id: userId, deletedAt: null },
+        data: { deletedAt: now },
+      });
+
+      if (updated.count === 0) {
+        return false;
+      }
+
+      await tx.loginSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+
+      await tx.verificationCode.deleteMany({
+        where: { userId },
+      });
+
+      return true;
+    });
+  }
 }
 
 export default UserRepository;

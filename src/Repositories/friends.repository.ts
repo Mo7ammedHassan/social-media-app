@@ -346,6 +346,38 @@ class FriendRepository {
       friend.userId === userId ? friend.friendId : friend.userId,
     );
   }
+
+  async getFriendshipStatusesForUsers(
+    currentUserId: number,
+    targetUserIds: number[],
+  ): Promise<Map<number, string>> {
+    if (targetUserIds.length === 0) {
+      return new Map();
+    }
+
+    const rows = await prisma.friends.findMany({
+      where: {
+        OR: [
+          { userId: currentUserId, friendId: { in: targetUserIds } },
+          { userId: { in: targetUserIds }, friendId: currentUserId },
+        ],
+      },
+      select: {
+        userId: true,
+        friendId: true,
+        status: true,
+      },
+    });
+
+    const statusMap = new Map<number, string>();
+    for (const row of rows) {
+      const otherUserId =
+        row.userId === currentUserId ? row.friendId : row.userId;
+      statusMap.set(otherUserId, row.status);
+    }
+
+    return statusMap;
+  }
 }
 
 export default FriendRepository;
