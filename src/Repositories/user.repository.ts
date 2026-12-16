@@ -27,7 +27,14 @@ class UserRepository {
   async findByUsername(username: string) {
     return await prisma.user.findUnique({
       where: { username },
-      include: {profile: true, image: { select: { filePath: true } } },
+      include: {
+        profile: {
+          include: {
+            cover: { select: { filePath: true } },
+          },
+        },
+        image: { select: { filePath: true } },
+      },
     });
   }
 

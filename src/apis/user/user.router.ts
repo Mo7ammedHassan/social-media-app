@@ -8,6 +8,8 @@ import updateAccountController from "./account/update-account/controller";
 import { updateAccountSchema } from "./account/update-account/validation";
 import removeAvatarController from "./avatar/remove-avatar/controller";
 import updateAvatarController from "./avatar/update-avatar/controller";
+import removeCoverController from "./cover/remove-cover/controller";
+import updateCoverController from "./cover/update-cover/controller";
 import getMyProfileController from "./profile/get-my-profile/controller";
 import getProfileByUsernameController from "./profile/get-profile-by-username/controller";
 import updateProfileController from "./profile/update-data/controller";
@@ -44,6 +46,12 @@ userRouter.patch(
   updateAvatarController,
 );
 userRouter.delete("/profile/me/avatar", removeAvatarController);
+userRouter.patch(
+  "/profile/me/cover",
+  upload.single("cover"),
+  updateCoverController,
+);
+userRouter.delete("/profile/me/cover", removeCoverController);
 
 userRouter.get("/profile/:username", getProfileByUsernameController);
 

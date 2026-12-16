@@ -75,6 +75,15 @@ const updateAvatarController = require(
 const removeAvatarService = require(
   "../src/apis/user/avatar/remove-avatar/service",
 ).default;
+const updateCoverService = require(
+  "../src/apis/user/cover/update-cover/service",
+).default;
+const updateCoverController = require(
+  "../src/apis/user/cover/update-cover/controller",
+).default;
+const removeCoverService = require(
+  "../src/apis/user/cover/remove-cover/service",
+).default;
 const searchUsersController = require(
   "../src/apis/user/search-users/controller",
 ).default;
@@ -164,14 +173,14 @@ const runController = (controller, req) =>
     });
   });
 
-test("1. userRouter registers all 8 routes with safe ordering before /profile/:username", () => {
+test("1. userRouter registers all 10 routes with safe ordering before /profile/:username", () => {
   const routeLayers = userRouter.stack.filter((layer) => layer.route);
   const routes = routeLayers.map((layer) => ({
     path: layer.route.path,
     methods: Object.keys(layer.route.methods),
   }));
 
-  assert.equal(routes.length, 8);
+  assert.equal(routes.length, 10);
 
   const findIndex = (targetPath, method) =>
     routes.findIndex(
@@ -185,6 +194,8 @@ test("1. userRouter registers all 8 routes with safe ordering before /profile/:u
   const profileUpdateIdx = findIndex("/profile/me/update-data", "patch");
   const avatarPatchIdx = findIndex("/profile/me/avatar", "patch");
   const avatarDeleteIdx = findIndex("/profile/me/avatar", "delete");
+  const coverPatchIdx = findIndex("/profile/me/cover", "patch");
+  const coverDeleteIdx = findIndex("/profile/me/cover", "delete");
   const byUsernameIdx = findIndex("/profile/:username", "get");
 
   for (const idx of [
@@ -195,6 +206,8 @@ test("1. userRouter registers all 8 routes with safe ordering before /profile/:u
     profileUpdateIdx,
     avatarPatchIdx,
     avatarDeleteIdx,
+    coverPatchIdx,
+    coverDeleteIdx,
     byUsernameIdx,
   ]) {
     assert.ok(idx !== -1);
@@ -204,6 +217,8 @@ test("1. userRouter registers all 8 routes with safe ordering before /profile/:u
   assert.ok(profileUpdateIdx < byUsernameIdx);
   assert.ok(avatarPatchIdx < byUsernameIdx);
   assert.ok(avatarDeleteIdx < byUsernameIdx);
+  assert.ok(coverPatchIdx < byUsernameIdx);
+  assert.ok(coverDeleteIdx < byUsernameIdx);
 });
 
 test("2. updateProfileSchema validates flat req.body, transforms dateOfBirth, and controller returns updated profile", async () => {
@@ -593,4 +608,142 @@ test("8. deleteAccount verifies password, soft-deletes user, revokes sessions, c
   });
   assert.ok(missingPwdErr instanceof AppError);
   assert.equal(missingPwdErr.statusCode, 400);
+});
+
+test("9. updateCover replaces existing cover, deletes old DB image & disk file, and cleans up on errors", async () => {
+  const oldFile = await createTempFile("old-cover");
+  const newFile = await createTempFile("new-cover");
+  const deletedImageQueries = [];
+
+  prisma.profile.findUnique = async () => ({
+    id: 20,
+    userId: 10,
+    coverId: 700,
+    cover: { id: 700, filePath: oldFile },
+    user: { deletedAt: null },
+  });
+  prisma.image.create = async (args) => ({
+    id: 701,
+    ...args.data,
+  });
+  prisma.image.deleteMany = async (args) => {
+    deletedImageQueries.push(args);
+    return { count: 1 };
+  };
+
+  const created = await updateCoverService({
+    userId: 10,
+    file: {
+      path: newFile,
+      filename: path.basename(newFile),
+      mimetype: "image/png",
+      size: 1024,
+    },
+  });
+
+  assert.equal(created.id, 701);
+  assert.equal(created.filePath, newFile);
+  assert.deepEqual(deletedImageQueries[0].where, { id: 700 });
+  assert.equal(await fileExists(oldFile), false);
+  assert.equal(await fileExists(newFile), true);
+
+  // Missing file in controller -> 400
+  await assert.rejects(
+    () =>
+      runController(updateCoverController, {
+        user: { id: 10, role: "user", email: "u10@example.com" },
+        file: undefined,
+      }),
+    (err) => err instanceof AppError && err.statusCode === 400,
+  );
+
+  // Invalid MIME -> 400 + cleanup
+  const badMimeFile = await createTempFile("bad-cover-mime");
+  await assert.rejects(
+    () =>
+      updateCoverService({
+        userId: 10,
+        file: {
+          path: badMimeFile,
+          filename: path.basename(badMimeFile),
+          mimetype: "text/plain",
+          size: 500,
+        },
+      }),
+    (err) => err instanceof AppError && err.statusCode === 400,
+  );
+  assert.equal(await fileExists(badMimeFile), false);
+
+  // Oversized > 5MB -> 400 + cleanup
+  const bigFile = await createTempFile("big-cover");
+  await assert.rejects(
+    () =>
+      updateCoverService({
+        userId: 10,
+        file: {
+          path: bigFile,
+          filename: path.basename(bigFile),
+          mimetype: "image/jpeg",
+          size: 5 * 1024 * 1024 + 1,
+        },
+      }),
+    (err) => err instanceof AppError && err.statusCode === 400,
+  );
+  assert.equal(await fileExists(bigFile), false);
+
+  // Profile missing / user deleted -> 404 + cleanup
+  const orphanFile = await createTempFile("orphan-cover");
+  prisma.profile.findUnique = async () => null;
+  await assert.rejects(
+    () =>
+      updateCoverService({
+        userId: 10,
+        file: {
+          path: orphanFile,
+          filename: path.basename(orphanFile),
+          mimetype: "image/webp",
+          size: 500,
+        },
+      }),
+    (err) => err instanceof AppError && err.statusCode === 404,
+  );
+  assert.equal(await fileExists(orphanFile), false);
+});
+
+test("10. removeCover deletes image & disk file and is idempotent when no cover exists", async () => {
+  const coverFile = await createTempFile("remove-cover");
+  const updates = [];
+  const deletedImages = [];
+
+  prisma.profile.findUnique = async () => ({
+    id: 21,
+    userId: 11,
+    coverId: 800,
+    cover: { id: 800, filePath: coverFile },
+    user: { deletedAt: null },
+  });
+  prisma.profile.update = async (args) => {
+    updates.push(args);
+    return { userId: args.where.userId, ...args.data };
+  };
+  prisma.image.deleteMany = async (args) => {
+    deletedImages.push(args);
+    return { count: 1 };
+  };
+
+  const res1 = await removeCoverService(11);
+  assert.equal(res1.removed, true);
+  assert.equal(updates[0].data.coverId, null);
+  assert.deepEqual(deletedImages[0].where, { id: 800 });
+  assert.equal(await fileExists(coverFile), false);
+
+  prisma.profile.findUnique = async () => ({
+    id: 21,
+    userId: 11,
+    coverId: null,
+    cover: null,
+    user: { deletedAt: null },
+  });
+  const res2 = await removeCoverService(11);
+  assert.equal(res2.removed, false);
 });

@@ -54,6 +54,9 @@ model Profile {
   work        String?
   updatedAt   DateTime @updatedAt
 
+  coverId Int?   @unique
+  cover   Image? @relation("ProfileCover", fields: [coverId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
   userId Int  @unique
   user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -68,6 +71,7 @@ model Image {
   createdAt   DateTime @default(now())
 
   user           User?
+  profileCover   Profile?    @relation("ProfileCover")
   coverGroup     Group?
   post           PostImage[]
   imageInComment Comment[]
