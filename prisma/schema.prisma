@@ -33,8 +33,9 @@ model User {
   savedPosts            SavedPosts[]
   sessions              LoginSession[]
   requestsJoinToGroup   GroupJoinRequest[]
-  notificationsReceived Notifications[]    @relation("NotificationRecipient")
-  notificationsSent     Notifications[]    @relation("NotificationActor")
+  notificationsReceived Notifications[]       @relation("NotificationRecipient")
+  notificationsSent     Notifications[]       @relation("NotificationActor")
+  notificationSettings  NotificationSettings?
   verificationCode      VerificationCode[]
   postsApproved         Post[]             @relation("PostApprover")
   actor                 GroupJoinRequest[] @relation("GroupJoinRequestActor")
@@ -288,5 +289,21 @@ model VerificationCode {
   createdAt DateTime @default(now())
 
   userId Int
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model NotificationSettings {
+  id             Int      @id @default(autoincrement())
+  inAppEnabled   Boolean  @default(true)
+  comments       Boolean  @default(true)
+  reacts         Boolean  @default(true)
+  shares         Boolean  @default(true)
+  friendRequests Boolean  @default(true)
+  groups         Boolean  @default(true)
+  securityAlerts Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  userId Int  @unique
   user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
