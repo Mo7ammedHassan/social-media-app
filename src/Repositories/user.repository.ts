@@ -1,4 +1,9 @@
+import type { Prisma } from "../../generated/prisma/client";
 import prisma from "../config/prisma-client.config";
+import {
+  VERIFICATION_CODE_TYPES,
+  VerificationCodeType,
+} from "../utils/verification-code";
 
 class UserRepository {
   async findByEmail(email: string) {
@@ -86,6 +91,117 @@ class UserRepository {
         publicId: data.publicId,
         username: data.username,
       },
+    });
+  }
+
+  async findAccountSummaryById(id: number) {
+    return await prisma.user.findFirst({
+      where: { id, deletedAt: null },
+      select: {
+        id: true,
+        publicId: true,
+        username: true,
+        name: true,
+        email: true,
+        role: true,
+        isEmailVerified: true,
+        createdAt: true,
+        updatedAt: true,
+        image: { select: { filePath: true } },
+      },
+    });
+  }
+
+  async updatePasswordAndRevokeSessions(userId: number, passwordHash: string) {
+    return await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { password: passwordHash },
+      });
+      await tx.loginSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    });
+  }
+
+  private async consumeVerificationCode(
+    tx: Prisma.TransactionClient,
+    userId: number,
+    codeId: number,
+    type: VerificationCodeType,
+    now: Date,
+  ): Promise<boolean> {
+    const consumed = await tx.verificationCode.deleteMany({
+      where: {
+        id: codeId,
+        userId,
+        type,
+        expiresAt: { gt: now },
+      },
+    });
+    if (consumed.count === 0) {
+      return false;
+    }
+
+    await tx.verificationCode.deleteMany({
+      where: { userId, type },
+    });
+    return true;
+  }
+
+  async resetPasswordWithCode(data: {
+    userId: number;
+    codeId: number;
+    passwordHash: string;
+  }): Promise<boolean> {
+    return await prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const consumed = await this.consumeVerificationCode(
+        tx,
+        data.userId,
+        data.codeId,
+        VERIFICATION_CODE_TYPES.PASSWORD_RESET,
+        now,
+      );
+      if (!consumed) {
+        return false;
+      }
+
+      await tx.user.update({
+        where: { id: data.userId },
+        data: { password: data.passwordHash },
+      });
+      await tx.loginSession.updateMany({
+        where: { userId: data.userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      return true;
+    });
+  }
+
+  async verifyEmailWithCode(data: {
+    userId: number;
+    codeId: number;
+  }): Promise<boolean> {
+    return await prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const consumed = await this.consumeVerificationCode(
+        tx,
+        data.userId,
+        data.codeId,
+        VERIFICATION_CODE_TYPES.EMAIL_VERIFICATION,
+        now,
+      );
+      if (!consumed) {
+        return false;
+      }
+
+      await tx.user.update({
+        where: { id: data.userId },
+        data: { isEmailVerified: true },
+      });
+      return true;
     });
   }
 }

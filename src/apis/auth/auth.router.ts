@@ -1,17 +1,61 @@
 import express from "express";
-import registerController from "./register/controller";
+import { authenticate } from "../../middlewares/authentication";
+import validate from "../../middlewares/validate-body.middleware";
+import changePasswordController from "./change-password/controller";
+import { changePasswordSchema } from "./change-password/validation";
+import forgotPasswordController from "./forgot-password/controller";
+import { forgotPasswordSchema } from "./forgot-password/validation";
 import loginController from "./login/controller";
 import { loginSchema } from "./login/validation";
-import validate from "../../middlewares/validate-body.middleware";
-import { registerSchema } from "./register/validation";
+import logoutAllController from "./logout-all/controller";
 import logout from "./logout/controller";
+import getMeController from "./me/controller";
+import refreshTokenController from "./refresh-token/controller";
+import registerController from "./register/controller";
+import { registerSchema } from "./register/validation";
+import resetPasswordController from "./reset-password/controller";
+import { resetPasswordSchema } from "./reset-password/validation";
+import sendVerificationEmailController from "./send-verification-email/controller";
+import verifyEmailController from "./verify-email/controller";
+import { verifyEmailSchema } from "./verify-email/validation";
 
 const authRouter = express.Router();
 
+// --- Public Auth Routes ---
 authRouter.post("/register", validate(registerSchema), registerController);
-
 authRouter.post("/login", validate(loginSchema), loginController);
-
 authRouter.post("/logout", logout);
+authRouter.post("/refresh-token", refreshTokenController);
+authRouter.post(
+  "/forgot-password",
+  validate(forgotPasswordSchema),
+  forgotPasswordController,
+);
+authRouter.post(
+  "/reset-password",
+  validate(resetPasswordSchema),
+  resetPasswordController,
+);
+
+// --- Authenticated Account Routes ---
+authRouter.get("/me", authenticate, getMeController);
+authRouter.post("/logout-all", authenticate, logoutAllController);
+authRouter.post(
+  "/send-verification-email",
+  authenticate,
+  sendVerificationEmailController,
+);
+authRouter.post(
+  "/verify-email",
+  authenticate,
+  validate(verifyEmailSchema),
+  verifyEmailController,
+);
+authRouter.patch(
+  "/change-password",
+  authenticate,
+  validate(changePasswordSchema),
+  changePasswordController,
+);
 
 export default authRouter;

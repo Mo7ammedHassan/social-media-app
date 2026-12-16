@@ -21,6 +21,12 @@ const JWT_REFRESH_SECRET_KEY = requireEnv("JWT_REFRESH_SECRET_KEY");
 const JWT_REFRESH_TOKEN_EXPIRES_IN=process.env.JWT_REFRESH_TOKEN_EXPIRES_IN||"15d"
 const JWT_REFRESH_TOKEN_EXPIRES_IN_MS=process.env.JWT_REFRESH_TOKEN_EXPIRES_IN_MS||1296000000
 const RANDOM_BYTES_FOR_PUBLIC_ID=process.env.RANDOM_BYTES_FOR_PUBLIC_ID||16
+const EMAIL_HOST = process.env.EMAIL_HOST?.trim() || "";
+const EMAIL_PORT = Number(process.env.EMAIL_PORT) || 587;
+const EMAIL_USER = process.env.EMAIL_USER?.trim() || "";
+const EMAIL_PASSWORD = process.env.EMAIL_PASSWORD?.trim() || "";
+const EMAIL_FROM = process.env.EMAIL_FROM?.trim() || EMAIL_USER;
+
 const environment={
     PORT,
     ModeEnv,
@@ -32,7 +38,12 @@ const environment={
     JWT_REFRESH_TOKEN_EXPIRES_IN,
     JWT_TOKEN_EXPIRES_IN_MS,
     JWT_REFRESH_TOKEN_EXPIRES_IN_MS,
-    RANDOM_BYTES_FOR_PUBLIC_ID
+    RANDOM_BYTES_FOR_PUBLIC_ID,
+    EMAIL_HOST,
+    EMAIL_PORT,
+    EMAIL_USER,
+    EMAIL_PASSWORD,
+    EMAIL_FROM,
 }
 
 export default environment

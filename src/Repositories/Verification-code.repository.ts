@@ -1,10 +1,11 @@
 import prisma from "../config/prisma-client.config";
+import { VerificationCodeType } from "../utils/verification-code";
 
 class VerificationCodeRepository {
   async createCode(
     userId: number,
     code: string,
-    type: "emailVerification" | "passwordReset",
+    type: VerificationCodeType,
     durationInMinutes: number = 15,
   ) {
     const expiresAt = new Date();
@@ -17,6 +18,29 @@ class VerificationCodeRepository {
         type,
         expiresAt,
       },
+    });
+  }
+
+  async replaceCode(
+    userId: number,
+    hashedCode: string,
+    type: VerificationCodeType,
+    durationInMinutes: number = 15,
+  ) {
+    return await prisma.$transaction(async (tx) => {
+      await tx.verificationCode.deleteMany({
+        where: { userId, type },
+      });
+
+      const expiresAt = new Date(Date.now() + durationInMinutes * 60 * 1000);
+      return await tx.verificationCode.create({
+        data: {
+          userId,
+          code: hashedCode,
+          type,
+          expiresAt,
+        },
+      });
     });
   }
 
