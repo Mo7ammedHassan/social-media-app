@@ -1,8 +1,10 @@
 .env
 node_modules
 /generated/prisma
+/backend/generated/prisma
 *.bkp
 /uploads
+/backend/uploads
 # AI memory and agent instructions
 AGENTS.md
 GEMINI.md
