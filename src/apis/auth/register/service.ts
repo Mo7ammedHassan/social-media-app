@@ -1,8 +1,8 @@
 import bcrypt from "bcrypt";
-import crypto from "crypto";
 import AppError from "../../../utils/app-error";
 import environment from "../../../config/environment";
 import createAuthTokens from "../../../utils/auth-tokens";
+import hashRefreshToken from "../../../utils/hash-refresh-token";
 import { createPublicId } from "../../../utils/create-public-id";
 import UserRepository from "../../../Repositories/user.repository";
 import LoginSessionRepository from "../../../Repositories/login-session.repository";
@@ -58,11 +58,8 @@ export const registerUser = async (
 
   const userId = newUser.id;
   
-  let { token, refreshToken, expireAt } = await createAuthTokens(userId);
-  const hashedRefreshToken = crypto
-    .createHash("sha256")
-    .update(refreshToken)
-    .digest("hex");
+  const { token, refreshToken, expireAt } = await createAuthTokens(userId);
+  const hashedRefreshToken = hashRefreshToken(refreshToken);
 
   await loginSessionRepo.create({
     refreshToken: hashedRefreshToken,

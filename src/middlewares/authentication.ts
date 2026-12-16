@@ -46,9 +46,15 @@ export const authenticate = async (
     const id = +decoded.id;
     const currentUser = await userRepo.findById(id);
 
-    if (!currentUser) {
+    if (!currentUser || currentUser.deletedAt) {
       return next(
         new AppError("The user belonging to this token no longer exists.", 401),
+      );
+    }
+
+    if (currentUser.isBlocked) {
+      return next(
+        new AppError("Your account has been blocked. Please contact support.", 403),
       );
     }
 

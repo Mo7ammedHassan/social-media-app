@@ -8,7 +8,7 @@ import logout from "./logout/controller";
 
 const authRouter = express.Router();
 
-authRouter.post("/register", registerController);
+authRouter.post("/register", validate(registerSchema), registerController);
 
 authRouter.post("/login", validate(loginSchema), loginController);
 

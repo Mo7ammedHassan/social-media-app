@@ -11,13 +11,12 @@ import { catchError } from "../../../utils/catch-error";
   IRequestUser
 > = catchError(async (req: Request, res: Response, next: NextFunction) => {
 
-    // console.log(req.body);
-    const { email, password, name, confirmPassword, dbo } = req.body;
+    const { email, password, name, confirmPassword, dateOfBirth, dbo } = req.body;
+    const dateOfBirthStr = dateOfBirth ?? dbo;
 
-    if (!email || !password || !name || !dbo || !confirmPassword) {
+    if (!email || !password || !name || !dateOfBirthStr || !confirmPassword) {
       throw new AppError("Missing required fields", 400);
     }
-    const dateOfBirthStr = dbo;
     const result = await registerUser(
       email,
       password,

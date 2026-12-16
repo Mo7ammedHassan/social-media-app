@@ -1,16 +1,17 @@
-import crypto from "crypto";
+import hashRefreshToken from "../../../utils/hash-refresh-token";
 import LoginSessionRepository from "../../../Repositories/login-session.repository";
+
 const loginSessionRepo = new LoginSessionRepository();
-const logoutUser = async (refreshToken: string) => {
+
+const logoutUser = async (refreshToken?: string) => {
   if (!refreshToken) {
     return;
   }
-  const hashRefreshToken = crypto
-    .createHash("sha256")
-    .update(refreshToken)
-    .digest("hex");
-  const session = await loginSessionRepo.findByRefreshToken(hashRefreshToken);
-  if (!session) {
+
+  const hashedRefreshToken = hashRefreshToken(refreshToken);
+  const session = await loginSessionRepo.findByRefreshToken(hashedRefreshToken);
+
+  if (!session || session.revokedAt) {
     return;
   }
 

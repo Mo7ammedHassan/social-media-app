@@ -16,7 +16,10 @@ const createAuthTokens = async (userId: number): Promise<AuthTokens> => {
     environment.JWT_TOKEN_SECRET_KEY,
     environment.JWT_TOKEN_EXPIRES_IN,
   );
-  const expireAt = new Date(Date.now() + +environment.JWT_TOKEN_EXPIRES_IN_MS);
+  const refreshExpireInMs = Number(environment.JWT_REFRESH_TOKEN_EXPIRES_IN_MS);
+  const expireAt = new Date(
+    Date.now() + (Number.isFinite(refreshExpireInMs) && refreshExpireInMs > 0 ? refreshExpireInMs : 15 * 24 * 60 * 60 * 1000),
+  );
 
   const refreshToken = generateToken( // Refresh Token
     userId,

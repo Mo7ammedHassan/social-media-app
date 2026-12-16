@@ -15,7 +15,7 @@ const loginSessionRepo = new LoginSessionRepository();
 const loginService = async (email: string, password: string) => {
   const user = await userRepo.findByEmail(email);
 
-  if (!user) {
+  if (!user || user.deletedAt) {
     throw new AppError("User not found", 400);
   }
 
@@ -23,6 +23,10 @@ const loginService = async (email: string, password: string) => {
 
   if (!isPasswordMatch) {
     throw new AppError("Invalid password", 400);
+  }
+
+  if (user.isBlocked) {
+    throw new AppError("Your account has been blocked. Please contact support.", 403);
   }
 
   const { token, refreshToken, expireAt } = await createAuthTokens(user.id);

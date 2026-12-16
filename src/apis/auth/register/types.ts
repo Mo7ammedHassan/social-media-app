@@ -9,5 +9,6 @@ export interface IRequestUser {
   password: string;
   name: string;
   confirmPassword: string;
-  dateOfBirthStr: string;
+  dateOfBirth?: string;
+  dbo?: string;
 }

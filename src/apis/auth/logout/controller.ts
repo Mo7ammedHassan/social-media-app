@@ -1,24 +1,18 @@
-import { CookieOptions, Request, RequestHandler, Response } from "express";
+import { Request, RequestHandler, Response } from "express";
 import logoutUser from "./service";
-import environment from "../../../config/environment";
+import { clearRefreshCookieOptions } from "../../../options/cookie-options";
+import { catchError } from "../../../utils/catch-error";
 
-const cookieOptions: CookieOptions = {
-  expires: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days from now
-  httpOnly: true,
-  sameSite: "strict",
-  secure: environment.ModeEnv === "production",
-};
-const logout: RequestHandler<{}, string> = async (
-  req: Request,
-  res: Response,
-) => {
-  const { refreshToken } = req.cookies;
+const logout: RequestHandler<{}, string> = catchError(
+  async (req: Request, res: Response) => {
+    const refreshToken = req.cookies?.refreshToken;
 
-  await logoutUser(refreshToken!);
+    await logoutUser(refreshToken);
 
-  res.clearCookie("refreshToken", cookieOptions);
+    res.clearCookie("refreshToken", clearRefreshCookieOptions);
 
-  res.status(200).json("Logout successfully");
-};
+    res.status(200).json("Logout successfully");
+  },
+);
 
 export default logout;

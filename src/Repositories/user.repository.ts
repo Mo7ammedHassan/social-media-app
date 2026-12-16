@@ -29,7 +29,7 @@ class UserRepository {
   async updateById(
     id: number,
     data: {
-      isBlock?: boolean;
+      isBlocked?: boolean;
       name?: string;
       imageId?: number;
       isEmailVerified?: boolean;
@@ -38,7 +38,7 @@ class UserRepository {
     return await prisma.user.update({
       where: { id },
       data: {
-        isBlock: data.isBlock,
+        isBlocked: data.isBlocked,
         name: data.name,
         imageId: data.imageId,
         isEmailVerified: data.isEmailVerified,
