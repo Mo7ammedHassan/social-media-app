@@ -9,8 +9,8 @@ const refreshMaxAgeMs =
 
 export const clearRefreshCookieOptions: CookieOptions = {
   httpOnly: true,
-  sameSite: "strict",
-  secure: environment.ModeEnv === "production",
+  sameSite: environment.COOKIE_SAME_SITE,
+  secure: environment.ModeEnv === "production" || environment.COOKIE_SAME_SITE === "none",
 };
 
 const cookieOptions: CookieOptions = {

@@ -161,7 +161,50 @@ export class PostRepository {
     commentOnPost?: string;
   }) {
     return prisma.$transaction(async (transaction) => {
-      const share = await transaction.post.create({
+      if (data.sharedFromPostId !== null) {
+        const source = await transaction.post.findFirst({
+          where: {
+            id: data.sharedFromPostId,
+            deletedAt: null,
+            status: PostStatus.approved,
+          },
+          select: { id: true },
+        });
+
+        if (!source) {
+          return null;
+        }
+      }
+
+      if (data.status === PostStatus.approved) {
+        const updatedRoot = await transaction.post.updateMany({
+          where: {
+            id: data.parentPostId,
+            deletedAt: null,
+            status: PostStatus.approved,
+          },
+          data: { shareCount: { increment: 1 } },
+        });
+
+        if (updatedRoot.count === 0) {
+          return null;
+        }
+      } else {
+        const root = await transaction.post.findFirst({
+          where: {
+            id: data.parentPostId,
+            deletedAt: null,
+            status: PostStatus.approved,
+          },
+          select: { id: true },
+        });
+
+        if (!root) {
+          return null;
+        }
+      }
+
+      return transaction.post.create({
         data: {
           userId: data.userId,
           groupId: data.groupId,
@@ -172,13 +215,6 @@ export class PostRepository {
           commentOnPost: data.commentOnPost,
         },
       });
-
-      await transaction.post.update({
-        where: { id: data.parentPostId },
-        data: { shareCount: { increment: 1 } },
-      });
-
-      return share;
     });
   }
 
@@ -595,28 +631,83 @@ export class PostRepository {
         return null;
       }
 
-      return transaction.post.findUnique({
+      const updatedPost = await transaction.post.findUnique({
         where: { id: data.postId },
         select: {
           id: true,
           groupId: true,
           userId: true,
           status: true,
+          type: true,
+          parentPostId: true,
           approvedById: true,
           approvedAt: true,
           updatedAt: true,
         },
       });
+
+      if (!updatedPost) {
+        return null;
+      }
+
+      if (
+        data.status === PostStatus.approved &&
+        updatedPost.type === PostType.shared &&
+        updatedPost.parentPostId !== null
+      ) {
+        await transaction.post.updateMany({
+          where: {
+            id: updatedPost.parentPostId,
+            deletedAt: null,
+            status: PostStatus.approved,
+          },
+          data: { shareCount: { increment: 1 } },
+        });
+      }
+
+      const { type: _type, parentPostId: _parentPostId, ...result } = updatedPost;
+      return result;
     });
   }
   async softDelete(postId: number) {
-    return await prisma.post.update({
-      where: {
-        id: postId,
-      },
-      data: {
-        deletedAt: new Date(),
-      },
+    return prisma.$transaction(async (transaction) => {
+      const deleted = await transaction.post.updateMany({
+        where: {
+          id: postId,
+          deletedAt: null,
+        },
+        data: {
+          deletedAt: new Date(),
+        },
+      });
+
+      if (deleted.count === 0) {
+        return null;
+      }
+
+      const post = await transaction.post.findUnique({
+        where: { id: postId },
+      });
+
+      if (
+        post &&
+        post.type === PostType.shared &&
+        post.status === PostStatus.approved &&
+        post.parentPostId !== null
+      ) {
+        await transaction.post.updateMany({
+          where: {
+            id: post.parentPostId,
+            deletedAt: null,
+            shareCount: { gte: 1 },
+          },
+          data: {
+            shareCount: { decrement: 1 },
+          },
+        });
+      }
+
+      return post;
     });
   }
 }

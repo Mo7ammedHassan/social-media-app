@@ -135,6 +135,10 @@ const createShareService = async (data: CreateShareDTO) => {
     commentOnPost: data.commentOnPost,
   });
 
+  if (!sharedPost) {
+    throw new AppError("Invalid or unavailable share chain", 403);
+  }
+
   await notifySafely({
     recipientId: root.userId,
     actorId: data.userId,

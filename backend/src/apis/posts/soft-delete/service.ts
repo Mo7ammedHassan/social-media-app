@@ -14,7 +14,11 @@ const softDeletePostService = async (postId: number, currentUserId: number) => {
   }
 
   if (post.userId === currentUserId) {
-    return postRepo.softDelete(postId);
+    const deleted = await postRepo.softDelete(postId);
+    if (!deleted) {
+      throw new AppError("Post not found", 404);
+    }
+    return deleted;
   }
 
   if (post.group) {
@@ -25,7 +29,11 @@ const softDeletePostService = async (postId: number, currentUserId: number) => {
       membership?.role === GroupRole.admin;
 
     if (canDelete) {
-      return postRepo.softDelete(postId);
+      const deleted = await postRepo.softDelete(postId);
+      if (!deleted) {
+        throw new AppError("Post not found", 404);
+      }
+      return deleted;
     }
   }
 

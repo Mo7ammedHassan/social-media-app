@@ -5,9 +5,11 @@ const { afterEach, test } = require("node:test");
 
 const defaultPostMethods = {
   findUnique: async () => null,
+  findFirst: async () => null,
   findMany: async () => [],
   create: async (args) => ({ id: 100, ...args.data }),
   update: async (args) => args,
+  updateMany: async () => ({ count: 0 }),
 };
 
 const prisma = {
@@ -26,6 +28,7 @@ const GroupRole = require("../src/enums/group-role").default;
 const AppError = require("../src/utils/app-error").default;
 const createShare = require("../src/apis/posts/share-post/service").default;
 const createShareController = require("../src/apis/posts/share-post/controller").default;
+const softDeletePostService = require("../src/apis/posts/soft-delete/service").default;
 const updatePostService = require("../src/apis/posts/update-post/service").default;
 const { createShareSchema } = require("../src/apis/posts/share-post/validation");
 const postRouter = require("../src/apis/posts/post.route").default;
@@ -150,6 +153,13 @@ const configure = (posts, options = {}) => {
       }
       return result;
     },
+    findFirst: async ({ where }) => {
+      const item = byId.get(where.id);
+      if (!item) return null;
+      if ("deletedAt" in where && item.deletedAt !== where.deletedAt) return null;
+      if ("status" in where && item.status !== where.status) return null;
+      return { id: item.id };
+    },
     create: async ({ data }) => {
       const created = { id: nextId++, ...data };
       createdShares.push(created);
@@ -161,6 +171,28 @@ const configure = (posts, options = {}) => {
       const updatedCount = current + (args.data.shareCount?.increment ?? 0);
       shareCounts.set(args.where.id, updatedCount);
       return { id: args.where.id, shareCount: updatedCount };
+    },
+    updateMany: async (args) => {
+      const item = byId.get(args.where.id);
+      if (!item) return { count: 0 };
+      if ("deletedAt" in args.where && item.deletedAt !== args.where.deletedAt) return { count: 0 };
+      if ("status" in args.where && item.status !== args.where.status) return { count: 0 };
+      if (args.data.shareCount?.increment) {
+        incrementCalls.push(args);
+        const current = shareCounts.get(args.where.id) ?? 0;
+        shareCounts.set(args.where.id, current + args.data.shareCount.increment);
+      }
+      if (args.data.shareCount?.decrement) {
+        const current = shareCounts.get(args.where.id) ?? 0;
+        if (args.where.shareCount?.gte !== undefined && current < args.where.shareCount.gte) {
+          return { count: 0 };
+        }
+        shareCounts.set(args.where.id, current - args.data.shareCount.decrement);
+      }
+      if (args.data.deletedAt !== undefined) {
+        item.deletedAt = args.data.deletedAt;
+      }
+      return { count: 1 };
     },
   };
   prisma.$transaction = async (work) => work({ post: prisma.post });
@@ -212,20 +244,24 @@ test("2. shares an original post to a group following group-post creation rules"
   });
   assert.equal((await createShare({ sourcePostId: 1, userId: 9, groupId: 10 })).status, PostStatus.approved);
 
-  configure([post(1)], {
+  const pendingState = configure([post(1)], {
     member: { role: GroupRole.member },
     group: { id: 10, isPrivate: false, canAnyOneWritePost: false },
   });
   const pendingMemberShare = await createShare({ sourcePostId: 1, userId: 9, groupId: 10 });
   assert.equal(pendingMemberShare.status, PostStatus.pending);
   assert.equal(pendingMemberShare.groupId, 10);
+  assert.equal(pendingState.shareCounts.get(1), 0);
+  assert.equal(pendingState.incrementCalls.length, 0);
 
-  configure([post(1)], {
+  const nonMemberState = configure([post(1)], {
     member: null,
     group: { id: 10, isPrivate: false, canAnyOneWritePost: true },
   });
   const publicNonMemberShare = await createShare({ sourcePostId: 1, userId: 9, groupId: 10 });
   assert.equal(publicNonMemberShare.status, PostStatus.pending);
+  assert.equal(nonMemberState.shareCounts.get(1), 0);
+  assert.equal(nonMemberState.incrementCalls.length, 0);
 });
 
 test("3-6. sharing existing shares (B->A, C->B, D->C) sets parentPostId=root, sharedFromPostId=immediate source, increments only root, and executes O(1) single read query", async () => {
@@ -247,8 +283,14 @@ test("3-6. sharing existing shares (B->A, C->B, D->C) sets parentPostId=root, sh
   assert.equal(state.counters.accessDataCalls, 0);
 
   assert.equal(state.incrementCalls.length, 2);
-  assert.deepEqual(state.incrementCalls[0], { where: { id: 1 }, data: { shareCount: { increment: 1 } } });
-  assert.deepEqual(state.incrementCalls[1], { where: { id: 1 }, data: { shareCount: { increment: 1 } } });
+  assert.deepEqual(state.incrementCalls[0], {
+    where: { id: 1, deletedAt: null, status: PostStatus.approved },
+    data: { shareCount: { increment: 1 } },
+  });
+  assert.deepEqual(state.incrementCalls[1], {
+    where: { id: 1, deletedAt: null, status: PostStatus.approved },
+    data: { shareCount: { increment: 1 } },
+  });
   assert.equal(state.shareCounts.get(1), 2);
   assert.equal(state.shareCounts.get(2), 0);
   assert.equal(state.shareCounts.get(3), 0);
@@ -443,13 +485,13 @@ test("14. transaction failure rolls back and leaves no created share or incremen
     let stagedCount = committedRootShareCount;
     const tx = {
       post: {
-        create: async ({ data }) => {
-          const share = { id: 100, ...data };
-          stagedShares.push(share);
-          return share;
+        findFirst: async ({ where }) => ({ id: where.id }),
+        updateMany: async ({ data }) => {
+          stagedCount += data.shareCount?.increment ?? 0;
+          return { count: 1 };
         },
-        update: async () => {
-          throw new Error("counter update failed");
+        create: async () => {
+          throw new Error("insert failed");
         },
       },
     };
@@ -467,20 +509,21 @@ test("14. transaction failure rolls back and leaves no created share or incremen
       parentPostId: 1,
       sharedFromPostId: null,
     }),
-    /counter update failed/,
+    /insert failed/,
   );
   assert.equal(committedShares.length, 0);
   assert.equal(committedRootShareCount, 0);
 
-  let updateCalled = false;
+  let createCalled = false;
   prisma.$transaction = async (work) =>
     work({
       post: {
-        create: async () => {
-          throw new Error("insert failed");
+        findFirst: async ({ where }) => ({ id: where.id }),
+        updateMany: async () => {
+          throw new Error("counter update failed");
         },
-        update: async () => {
-          updateCalled = true;
+        create: async () => {
+          createCalled = true;
         },
       },
     });
@@ -493,9 +536,101 @@ test("14. transaction failure rolls back and leaves no created share or incremen
       parentPostId: 1,
       sharedFromPostId: null,
     }),
-    /insert failed/,
+    /counter update failed/,
   );
-  assert.equal(updateCalled, false);
+  assert.equal(createCalled, false);
+});
+
+test("createShareAndIncrementRoot guards against concurrent root/source deletion or status change", async () => {
+  let createCalled = false;
+  prisma.$transaction = async (work) =>
+    work({
+      post: {
+        findFirst: async () => ({ id: 2 }),
+        updateMany: async () => ({ count: 0 }),
+        create: async () => {
+          createCalled = true;
+        },
+      },
+    });
+
+  const missingRootResult = await new PostRepository().createShareAndIncrementRoot({
+    userId: 9,
+    groupId: null,
+    status: PostStatus.approved,
+    parentPostId: 1,
+    sharedFromPostId: 2,
+  });
+  assert.equal(missingRootResult, null);
+  assert.equal(createCalled, false);
+
+  let updateManyCalled = false;
+  prisma.$transaction = async (work) =>
+    work({
+      post: {
+        findFirst: async () => null,
+        updateMany: async () => {
+          updateManyCalled = true;
+          return { count: 1 };
+        },
+        create: async () => {
+          createCalled = true;
+        },
+      },
+    });
+
+  const missingSourceResult = await new PostRepository().createShareAndIncrementRoot({
+    userId: 9,
+    groupId: null,
+    status: PostStatus.approved,
+    parentPostId: 1,
+    sharedFromPostId: 2,
+  });
+  assert.equal(missingSourceResult, null);
+  assert.equal(updateManyCalled, false);
+  assert.equal(createCalled, false);
+
+  const root = post(1);
+  configure([root]);
+  PostRepository.prototype.createShareAndIncrementRoot = async () => null;
+  await assert.rejects(
+    createShare({ sourcePostId: 1, userId: 9, groupId: null }),
+    (err) => err instanceof AppError && err.statusCode === 403 && /unavailable share chain/i.test(err.message),
+  );
+});
+
+test("softDelete decrements parent shareCount once for approved shares only and skips pending/rejected/normal posts", async () => {
+  const root = post(1);
+  const approvedShare = post(10, { userId: 9, type: PostType.shared, status: PostStatus.approved, parentPostId: 1 });
+  const pendingShare = post(11, { userId: 9, type: PostType.shared, status: PostStatus.pending, parentPostId: 1 });
+  const rejectedShare = post(12, { userId: 9, type: PostType.shared, status: PostStatus.rejected, parentPostId: 1 });
+  const normalPost = post(13, { userId: 9, type: PostType.normal, status: PostStatus.approved, parentPostId: null });
+  const state = configure([root, approvedShare, pendingShare, rejectedShare, normalPost], {
+    initialShareCounts: { 1: 1 },
+  });
+
+  // Deleting pending, rejected, and normal posts must not decrement shareCount
+  await softDeletePostService(11, 9);
+  await softDeletePostService(12, 9);
+  await softDeletePostService(13, 9);
+  assert.equal(state.shareCounts.get(1), 1);
+
+  // Deleting approved share decrements shareCount by 1
+  await softDeletePostService(10, 9);
+  assert.equal(state.shareCounts.get(1), 0);
+
+  // Concurrent double delete: repository returns null and service throws 404 without decrementing again
+  const duplicateDelete = await new PostRepository().softDelete(10);
+  assert.equal(duplicateDelete, null);
+  assert.equal(state.shareCounts.get(1), 0);
+
+  // When shareCount is already 0, decrement guard (gte: 1) prevents going negative
+  const extraApprovedShare = post(14, { userId: 9, type: PostType.shared, status: PostStatus.approved, parentPostId: 1 });
+  const clampedState = configure([root, extraApprovedShare], {
+    initialShareCounts: { 1: 0 },
+  });
+  await softDeletePostService(14, 9);
+  assert.equal(clampedState.shareCounts.get(1), 0);
 });
 
 test("validation, controller, and route enforce DTO rules and authentication", async () => {

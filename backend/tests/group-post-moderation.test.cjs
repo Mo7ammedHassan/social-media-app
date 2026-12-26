@@ -19,7 +19,7 @@ require.cache[prismaModule] = { exports: { __esModule: true, default: prisma } }
 const GroupRepository = require("../src/Repositories/group.repository").default;
 const PostRepositoryModule = require("../src/Repositories/post.repository");
 const PostRepository = PostRepositoryModule.default;
-const { PostStatus } = PostRepositoryModule;
+const { PostStatus, PostType } = PostRepositoryModule;
 const GroupRole = require("../src/enums/group-role").default;
 const AppError = require("../src/utils/app-error").default;
 const updateGroupPostStatusService = require("../src/apis/group/posts/update-post-status/service").default;
@@ -253,6 +253,57 @@ test("already approved or rejected posts return 409 conflict", async () => {
       (err) => err instanceof AppError && err.statusCode === 409,
     );
   }
+});
+
+test("approving a pending shared group post increments active root shareCount, rejecting does not", async () => {
+  const updateManyCalls = [];
+  prisma.post.updateMany = async (args) => {
+    updateManyCalls.push(args);
+    return { count: 1 };
+  };
+  prisma.post.findUnique = async () => ({
+    id: 100,
+    groupId: 10,
+    userId: 55,
+    status: PostStatus.approved,
+    type: PostType.shared,
+    parentPostId: 1,
+    approvedById: 7,
+    approvedAt: new Date(),
+    updatedAt: new Date(),
+  });
+
+  const approvedResult = await originalPostMethods.updatePendingGroupPostStatus.call(
+    new PostRepository(),
+    { groupId: 10, postId: 100, actorId: 7, status: PostStatus.approved },
+  );
+
+  assert.equal(updateManyCalls.length, 2);
+  assert.deepEqual(updateManyCalls[1], {
+    where: { id: 1, deletedAt: null, status: PostStatus.approved },
+    data: { shareCount: { increment: 1 } },
+  });
+  assert.equal("type" in approvedResult, false);
+  assert.equal("parentPostId" in approvedResult, false);
+
+  updateManyCalls.length = 0;
+  prisma.post.findUnique = async () => ({
+    id: 100,
+    groupId: 10,
+    userId: 55,
+    status: PostStatus.rejected,
+    type: PostType.shared,
+    parentPostId: 1,
+    approvedById: null,
+    approvedAt: null,
+    updatedAt: new Date(),
+  });
+
+  await originalPostMethods.updatePendingGroupPostStatus.call(
+    new PostRepository(),
+    { groupId: 10, postId: 100, actorId: 7, status: PostStatus.rejected },
+  );
+  assert.equal(updateManyCalls.length, 1);
 });
 
 test("concurrent review race returning count 0 from updateMany returns null in repo and throws 409 in service", async () => {
