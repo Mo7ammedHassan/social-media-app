@@ -4,6 +4,15 @@ A Facebook-inspired social media **REST & real-time SSE backend** built with **N
 
 It covers **79 API endpoints** across authentication, profiles, friendships, posts/shares/comments/reactions, groups with moderation rules, and real-time notifications—with a focus on privacy/visibility enforcement, transactional counter integrity, and load-tested baseline performance.
 
+## Links & API Documentation
+
+- **Repository:** https://github.com/Mo7ammedHassan/social-media-app
+- **Swagger UI (Live Demo — temporary Cloudflare Tunnel):** https://grammar-chargers-installing-bugs.trycloudflare.com/api-docs/
+- **OpenAPI JSON:** https://grammar-chargers-installing-bugs.trycloudflare.com/api-docs.json
+- **Local Swagger UI:** `http://localhost:5000/api-docs/`
+
+> Note: The `trycloudflare.com` URL is a temporary quick tunnel running while the host machine is online; remove or replace it once deployed permanently.
+
 ---
 
 ## Features & API Domains (79 Endpoints)
