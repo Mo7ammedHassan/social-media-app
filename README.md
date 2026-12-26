@@ -7,8 +7,8 @@ It covers **79 API endpoints** across authentication, profiles, friendships, pos
 ## Links & API Documentation
 
 - **Repository:** https://github.com/Mo7ammedHassan/social-media-app
-- **Swagger UI (Live Demo — temporary Cloudflare Tunnel):** https://grammar-chargers-installing-bugs.trycloudflare.com/api-docs/
-- **OpenAPI JSON:** https://grammar-chargers-installing-bugs.trycloudflare.com/api-docs.json
+- **Swagger UI (Live Demo — temporary Cloudflare Tunnel):** https://today-seas-gig-horse.trycloudflare.com/api-docs/
+- **OpenAPI JSON:** https://today-seas-gig-horse.trycloudflare.com/api-docs.json
 - **Local Swagger UI:** `http://localhost:5000/api-docs/`
 
 > Note: The `trycloudflare.com` URL is a temporary quick tunnel running while the host machine is online; remove or replace it once deployed permanently.
