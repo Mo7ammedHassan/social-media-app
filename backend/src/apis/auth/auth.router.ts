@@ -1,5 +1,6 @@
 import express from "express";
 import { authenticate } from "../../middlewares/authentication";
+import { authRateLimiter } from "../../middlewares/rate-limit";
 import validate from "../../middlewares/validate-body.middleware";
 import changePasswordController from "./change-password/controller";
 import { changePasswordSchema } from "./change-password/validation";
@@ -22,17 +23,29 @@ import { verifyEmailSchema } from "./verify-email/validation";
 const authRouter = express.Router();
 
 // --- Public Auth Routes ---
-authRouter.post("/register", validate(registerSchema), registerController);
-authRouter.post("/login", validate(loginSchema), loginController);
+authRouter.post(
+  "/register",
+  authRateLimiter,
+  validate(registerSchema),
+  registerController,
+);
+authRouter.post(
+  "/login",
+  authRateLimiter,
+  validate(loginSchema),
+  loginController,
+);
 authRouter.post("/logout", logout);
 authRouter.post("/refresh-token", refreshTokenController);
 authRouter.post(
   "/forgot-password",
+  authRateLimiter,
   validate(forgotPasswordSchema),
   forgotPasswordController,
 );
 authRouter.post(
   "/reset-password",
+  authRateLimiter,
   validate(resetPasswordSchema),
   resetPasswordController,
 );
@@ -42,11 +55,13 @@ authRouter.get("/me", authenticate, getMeController);
 authRouter.post("/logout-all", authenticate, logoutAllController);
 authRouter.post(
   "/send-verification-email",
+  authRateLimiter,
   authenticate,
   sendVerificationEmailController,
 );
 authRouter.post(
   "/verify-email",
+  authRateLimiter,
   authenticate,
   validate(verifyEmailSchema),
   verifyEmailController,

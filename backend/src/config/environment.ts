@@ -28,6 +28,56 @@ const EMAIL_USER = process.env.EMAIL_USER?.trim() || "";
 const EMAIL_PASSWORD = process.env.EMAIL_PASSWORD?.trim() || "";
 const EMAIL_FROM = process.env.EMAIL_FROM?.trim() || EMAIL_USER;
 
+const parseCorsOrigins = (raw?: string): string[] => {
+    const origins = (raw || "")
+        .split(",")
+        .map((origin) => origin.trim().replace(/\/+$/, ""))
+        .filter(Boolean);
+    return origins.length > 0 ? origins : ["http://localhost:5173"];
+};
+
+const parseCookieSameSite = (raw?: string): "strict" | "lax" | "none" => {
+    const normalized = raw?.trim().toLowerCase();
+    if (normalized === "lax" || normalized === "none" || normalized === "strict") {
+        return normalized;
+    }
+    return "strict";
+};
+
+const parseTrustProxy = (raw: string | undefined, modeEnv: string): boolean | number => {
+    const normalized = raw?.trim().toLowerCase();
+    if (normalized === "true") return true;
+    if (normalized === "false") return false;
+    if (normalized && /^\d+$/.test(normalized)) {
+        const hops = Number(normalized);
+        if (Number.isInteger(hops) && hops > 0) return hops;
+    }
+    return modeEnv === "production" ? 1 : false;
+};
+
+const parseBoolean = (raw: string | undefined, defaultValue: boolean): boolean => {
+    const normalized = raw?.trim().toLowerCase();
+    if (normalized === "true" || normalized === "1") return true;
+    if (normalized === "false" || normalized === "0") return false;
+    return defaultValue;
+};
+
+const parsePositiveInt = (raw: string | undefined, defaultValue: number): number => {
+    const parsed = Number(raw);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : defaultValue;
+};
+
+const CORS_ORIGINS = parseCorsOrigins(process.env.CORS_ORIGINS);
+const SWAGGER_SERVER_URL = (process.env.SWAGGER_SERVER_URL || process.env.API_BASE_URL || "")
+    .trim()
+    .replace(/\/+$/, "");
+const COOKIE_SAME_SITE = parseCookieSameSite(process.env.COOKIE_SAME_SITE);
+const TRUST_PROXY = parseTrustProxy(process.env.TRUST_PROXY, ModeEnv);
+const RATE_LIMIT_ENABLED = parseBoolean(process.env.RATE_LIMIT_ENABLED, true);
+const RATE_LIMIT_WINDOW_MS = parsePositiveInt(process.env.RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000);
+const RATE_LIMIT_MAX = parsePositiveInt(process.env.RATE_LIMIT_MAX, 300);
+const AUTH_RATE_LIMIT_MAX = parsePositiveInt(process.env.AUTH_RATE_LIMIT_MAX, 20);
+
 const environment={
     PORT,
     ModeEnv,
@@ -45,6 +95,14 @@ const environment={
     EMAIL_USER,
     EMAIL_PASSWORD,
     EMAIL_FROM,
+    CORS_ORIGINS,
+    SWAGGER_SERVER_URL,
+    COOKIE_SAME_SITE,
+    TRUST_PROXY,
+    RATE_LIMIT_ENABLED,
+    RATE_LIMIT_WINDOW_MS,
+    RATE_LIMIT_MAX,
+    AUTH_RATE_LIMIT_MAX,
 }
 
 export default environment

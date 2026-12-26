@@ -4,9 +4,15 @@
   "description": "create facebook clone",
   "main": "index.js",
   "scripts": {
+    "dev": "tsx watch src/app.ts",
+    "build": "npx prisma generate && npx tsc --noEmit",
+    "start": "tsx src/app.ts",
+    "typecheck": "npx tsc --noEmit",
     "test": "echo \"Error: no test specified\" && exit 1",
     "npg": "npx prisma generate",
     "npdp": "npx prisma db push",
+    "docs:generate": "tsx src/docs/generate-openapi.ts",
+    "docs:validate": "node --test tests/openapi-docs.test.cjs",
     "ga": "git add",
     "gc-m": "git commit -m",
     "gph": "git push",
@@ -39,23 +45,30 @@
     "crypto": "^1.0.1",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.2.0",
     "nodemailer": "^10.6.7",
     "nodemon": "^3.1.14",
     "postgres": "^3.4.9",
     "prisma": "^7.8.0",
+    "swagger-ui-express": "^5.0.1",
     "tarn": "^3.0.2",
     "tedious": "^19.2.1",
     "ts-node": "^10.9.2",
+    "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "xss": "^1.0.15",
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@apidevtools/swagger-parser": "^13.1.0",
     "@types/cookie-parser": "^1.4.10",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/nodemailer": "^8.0.2",
-    "autocannon": "^9.0.0"
+    "@types/swagger-ui-express": "^4.1.8",
+    "autocannon": "^9.0.0",
+    "openapi-types": "^12.1.3"
   }
 }

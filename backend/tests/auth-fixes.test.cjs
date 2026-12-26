@@ -101,8 +101,8 @@ test("Fix #2: authRouter attaches validation middleware to POST /register", () =
   assert.ok(registerLayer, "POST /register route must exist");
   assert.equal(
     registerLayer.route.stack.length,
-    2,
-    "POST /register must have validate middleware + controller",
+    3,
+    "POST /register must have rate limiter + validate middleware + controller",
   );
 });
 

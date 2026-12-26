@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from "express";
+import multer from "multer";
 import AppError from "../utils/app-error";
 // استدعاء الـ Prisma للوصول لـ أخطاء الـ Classes الرسمية في إصدار 7
 import { Prisma } from "../../generated/prisma/client";
@@ -58,6 +59,21 @@ const handleJWTExpiredError = (): AppError =>
   new AppError("Your token has expired! Please log in again.", 401);
 const handleExpressJSONError = (): AppError =>
   new AppError("Invalid JSON format in request body.", 400);
+
+const handleMulterError = (err: multer.MulterError): AppError => {
+  switch (err.code) {
+    case "LIMIT_FILE_SIZE":
+      return new AppError("Image size must not exceed 5MB.", 400);
+    case "LIMIT_FILE_COUNT":
+      return new AppError("Too many files uploaded.", 400);
+    case "LIMIT_UNEXPECTED_FILE":
+      return new AppError(`Unexpected upload field: ${err.field || "file"}.`, 400);
+    case "LIMIT_FIELD_VALUE":
+      return new AppError("Uploaded form field value is too large.", 400);
+    default:
+      return new AppError(err.message || "File upload failed.", 400);
+  }
+};
 
 /* =========================
    Response Helpers
@@ -120,6 +136,11 @@ export const globalErrorHandler = (
   // 1. صيد أخطاء الـ Express native (مثل الـ Body Parser JSON Error)
   if (err.status === 400 && "body" in err) {
     error = handleExpressJSONError();
+  }
+
+  // 1b. صيد أخطاء رفع الملفات (Multer) وتحويلها لـ 400 واضحة
+  if (err instanceof multer.MulterError) {
+    error = handleMulterError(err);
   }
 
   // 2. صيد أخطاء الـ JWT الشاملة

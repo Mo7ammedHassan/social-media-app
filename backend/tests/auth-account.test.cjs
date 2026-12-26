@@ -143,16 +143,16 @@ const runController = (controller, req) =>
 
 test("1. authRouter registers all 11 auth & account routes with expected methods and middleware", () => {
   const expected = [
-    { path: "/register", method: "post", stackLength: 2 },
-    { path: "/login", method: "post", stackLength: 2 },
+    { path: "/register", method: "post", stackLength: 3 },
+    { path: "/login", method: "post", stackLength: 3 },
     { path: "/logout", method: "post", stackLength: 1 },
     { path: "/refresh-token", method: "post", stackLength: 1 },
-    { path: "/forgot-password", method: "post", stackLength: 2 },
-    { path: "/reset-password", method: "post", stackLength: 2 },
+    { path: "/forgot-password", method: "post", stackLength: 3 },
+    { path: "/reset-password", method: "post", stackLength: 3 },
     { path: "/me", method: "get", stackLength: 2 },
     { path: "/logout-all", method: "post", stackLength: 2 },
-    { path: "/send-verification-email", method: "post", stackLength: 2 },
-    { path: "/verify-email", method: "post", stackLength: 3 },
+    { path: "/send-verification-email", method: "post", stackLength: 3 },
+    { path: "/verify-email", method: "post", stackLength: 4 },
     { path: "/change-password", method: "patch", stackLength: 3 },
   ];
 
